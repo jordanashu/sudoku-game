@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildShortJoinPath,
+  buildShortJoinUrl,
+  computeRemainingMs,
+  escapeCsvCell,
+  formatDuration,
+  isValidRoomCode,
+} from './format';
+
+test('formatDuration formats seconds as MM:SS or -- when missing', () => {
+  assert.equal(formatDuration(0), '00:00');
+  assert.equal(formatDuration(65), '01:05');
+  assert.equal(formatDuration(600), '10:00');
+  assert.equal(formatDuration(null), '--');
+  assert.equal(formatDuration(undefined), '--');
+});
+
+test('isValidRoomCode accepts only 6-digit strings', () => {
+  assert.equal(isValidRoomCode('482915'), true);
+  assert.equal(isValidRoomCode(' 482915 '), true);
+  assert.equal(isValidRoomCode('48291'), false);
+  assert.equal(isValidRoomCode('48291a'), false);
+  assert.equal(isValidRoomCode('1234567'), false);
+});
+
+test('computeRemainingMs honors clock offset and pause state', () => {
+  const now = 1_000_000;
+  const endIso = new Date(now + 120_000).toISOString();
+  assert.equal(computeRemainingMs(endIso, null, 'active', 20_000, now), 100_000);
+  assert.equal(computeRemainingMs(endIso, 45_000, 'paused', 20_000, now), 45_000);
+  assert.equal(computeRemainingMs(endIso, null, 'ended', 0, now), 0);
+});
+
+test('escapeCsvCell neutralizes formulas and quotes special characters', () => {
+  assert.equal(escapeCsvCell('=CMD|calc'), "'=CMD|calc");
+  assert.equal(escapeCsvCell('+SUM(A1:A2)'), "'+SUM(A1:A2)");
+  assert.equal(escapeCsvCell('Priya, "A"'), '"Priya, ""A"""');
+  assert.equal(escapeCsvCell(100), '100');
+});
+
+test('short join URL helpers produce clean /j/<code> links with no tokens', () => {
+  assert.equal(buildShortJoinPath('482915'), '/j/482915');
+  assert.equal(
+    buildShortJoinUrl('https://school.example.com/', '482915'),
+    'https://school.example.com/j/482915',
+  );
+});

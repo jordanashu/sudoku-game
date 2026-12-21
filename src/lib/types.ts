@@ -1,0 +1,134 @@
+import type { Difficulty } from './sudoku.ts';
+
+export type GameStatus = 'waiting' | 'active' | 'paused' | 'ended' | 'closed';
+export type ParticipantStatus = 'waiting' | 'playing' | 'completed' | 'incomplete';
+export type EndedReason = 'first_completion' | 'time_expired' | 'teacher_ended' | 'teacher_closed';
+
+export interface PublicRoomSummary {
+  id: number;
+  roomCode: string;
+  teacherName: string;
+  schoolName: string;
+  gameTitle: string;
+  className: string;
+  difficulty: Difficulty;
+  durationSeconds: number;
+  maxParticipants: number;
+  allowLateJoin: boolean;
+  leaderboardVisible: boolean;
+  allowPause: boolean;
+  gameStatus: GameStatus;
+  startTime: string | null;
+  endTime: string | null;
+  pausedRemainingMs: number | null;
+  endedAt: string | null;
+  endedReason: EndedReason | null;
+  winnerName: string | null;
+  createdAt: string;
+  serverNow: string;
+  totalJoined: number;
+  activeCount: number;
+  completedCount: number;
+  playingCount: number;
+}
+
+export interface LiveParticipantRow {
+  participantId: number;
+  studentName: string;
+  className: string;
+  status: ParticipantStatus;
+  joinedAt: string;
+  score: number;
+  correctEntries: number;
+  incorrectEntries: number;
+  totalMistakes: number;
+  totalEditable: number;
+  completionTimeSec: number | null;
+  completedAt: string | null;
+  accuracy: number;
+  rank?: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  participantId: number;
+  studentName: string;
+  className: string;
+  status: 'completed' | 'incomplete';
+  completionTimeSec: number | null;
+  incorrectEntries: number;
+  totalMistakes: number;
+  correctEntries: number;
+  totalEditable: number;
+  accuracy: number;
+  score: number;
+}
+
+export interface TeacherRoomPayload {
+  room: PublicRoomSummary;
+  puzzle: number[];
+  participants: LiveParticipantRow[];
+  results: LeaderboardEntry[];
+}
+
+export interface StudentRoomPayload {
+  room: PublicRoomSummary;
+  participant: {
+    id: number;
+    studentName: string;
+    className: string;
+    status: ParticipantStatus;
+  };
+  puzzle: number[];
+  boardState: number[];
+  invalidIndices: number[];
+  score: number;
+  correctEntries: number;
+  incorrectEntries: number;
+  totalMistakes: number;
+  totalEditable: number;
+  accuracy: number;
+  completionTimeSec: number | null;
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface ResultsRoomPayload {
+  room: PublicRoomSummary;
+  results: LeaderboardEntry[];
+  totalParticipants: number;
+  completedCount: number;
+  incompleteCount: number;
+}
+
+export type WsServerMessage =
+  | {
+      type: 'room:state';
+      room: PublicRoomSummary;
+    }
+  | {
+      type: 'participants:snapshot';
+      participants: LiveParticipantRow[];
+    }
+  | {
+      type: 'participant:updated';
+      participant: LiveParticipantRow;
+      counts: {
+        totalJoined: number;
+        activeCount: number;
+        completedCount: number;
+        playingCount: number;
+      };
+    }
+  | {
+      type: 'leaderboard:updated';
+      leaderboard: LeaderboardEntry[];
+    }
+  | {
+      type: 'room:ended';
+      room: PublicRoomSummary;
+      results: LeaderboardEntry[];
+    }
+  | {
+      type: 'error';
+      message: string;
+    };

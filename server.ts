@@ -1,0 +1,534 @@
+import express, { type Request, type Response, type NextFunction } from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { WebSocketServer, WebSocket } from 'ws';
+import { z } from 'zod';
+import { createServer as createViteServer } from 'vite';
+import {
+  HttpError,
+  assertTeacherToken,
+  createRoom,
+  finalizeRoomResults,
+  getPublicRoomInfo,
+  getResultsRoomPayload,
+  getStudentRoomPayload,
+  getTeacherHistoryByUid,
+  getTeacherRoomPayload,
+  joinRoomAsStudent,
+  listActiveRoomsForExpiryCheck,
+  submitStudentBoardMove,
+  updateRoomStatusByTeacher,
+} from './src/db/rooms.ts';
+import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { isValidRoomCode } from './src/lib/format.ts';
+import type { WsServerMessage } from './src/lib/types.ts';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '64kb' }));
+
+// Simple sliding-window in-memory rate limiter (no external dependency needed)
+const rateBuckets = new Map<string, number[]>();
+function rateLimit(keyPrefix: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${keyPrefix}:${ip}`;
+    const now = Date.now();
+    const list = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < windowMs);
+    if (list.length >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please slow down briefly.' });
+      return;
+    }
+    list.push(now);
+    rateBuckets.set(key, list);
+    next();
+  };
+}
+
+// Periodic cleanup of expired rate limit buckets
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, list] of rateBuckets.entries()) {
+    const active = list.filter((ts) => now - ts < 60_000);
+    if (active.length === 0) rateBuckets.delete(k);
+    else rateBuckets.set(k, active);
+  }
+}, 60_000).unref();
+
+// --- WebSocket Room Channels ---
+interface ClientMeta {
+  ws: WebSocket;
+  roomCode: string;
+  role: 'teacher' | 'student' | 'viewer';
+}
+
+const roomChannels = new Map<string, Set<ClientMeta>>();
+const activeRoomDeadlines = new Map<string, number>();
+
+function trackActiveRoom(roomCode: string, gameStatus: string, endTimeIso: string | null) {
+  if (gameStatus === 'active' && endTimeIso) {
+    activeRoomDeadlines.set(roomCode, new Date(endTimeIso).getTime());
+  } else {
+    activeRoomDeadlines.delete(roomCode);
+  }
+}
+
+function broadcastToRoom(
+  roomCode: string,
+  message: WsServerMessage,
+  roles?: Array<ClientMeta['role']>,
+) {
+  const clients = roomChannels.get(roomCode);
+  if (!clients || clients.size === 0) return;
+  const raw = JSON.stringify(message);
+  for (const client of clients) {
+    if (client.ws.readyState !== WebSocket.OPEN) continue;
+    if (roles && !roles.includes(client.role)) continue;
+    client.ws.send(raw);
+  }
+}
+
+// Hydrate active room deadlines once at startup lazily without crashing on missing tables
+setTimeout(async () => {
+  try {
+    const active = await listActiveRoomsForExpiryCheck();
+    for (const r of active) {
+      if (r.endTime) {
+        activeRoomDeadlines.set(r.roomCode, r.endTime.getTime());
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+}, 3000).unref();
+
+// Authoritative server timer sweep: only queries DB when a tracked room expires!
+setInterval(async () => {
+  const now = Date.now();
+  for (const [roomCode, deadlineMs] of activeRoomDeadlines.entries()) {
+    if (now >= deadlineMs) {
+      activeRoomDeadlines.delete(roomCode);
+      try {
+        const finalized = await finalizeRoomResults(roomCode, 'ended', {
+          endedReason: 'time_expired',
+        });
+        if (finalized.changed) {
+          broadcastToRoom(roomCode, {
+            type: 'room:ended',
+            room: finalized.room,
+            results: finalized.results,
+          });
+        }
+      } catch (err) {
+        console.error('Auto-finalize sweep failed for room', roomCode, err);
+      }
+    }
+  }
+}, 1000).unref();
+
+// --- Input Schemas ---
+const createRoomSchema = z.object({
+  teacherName: z.string().max(80).optional().default(''),
+  schoolName: z.string().max(120).optional().default(''),
+  gameTitle: z.string().trim().min(2, 'Please enter a game title.').max(120),
+  className: z.string().max(80).optional().default(''),
+  difficulty: z.enum(['easy', 'medium', 'hard', 'expert']),
+  durationMinutes: z.number().min(1).max(120),
+  maxParticipants: z.number().int().min(2).max(500).default(100),
+  allowLateJoin: z.boolean().default(true),
+  leaderboardVisible: z.boolean().default(true),
+  allowPause: z.boolean().default(true),
+  startImmediately: z.boolean().default(false),
+});
+
+const joinRoomSchema = z.object({
+  studentName: z.string().trim().min(2, 'Student full name is required.').max(80),
+  className: z.string().max(80).optional().default(''),
+});
+
+const roomActionSchema = z.object({
+  action: z.enum(['start', 'pause', 'resume', 'end', 'close']),
+});
+
+const moveSchema = z.object({
+  cellIndex: z.number().int().min(0).max(80).nullable().optional(),
+  value: z.number().int().min(0).max(9).nullable().optional(),
+  resetAll: z.boolean().optional().default(false),
+});
+
+function readBearer(req: Request): string {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return '';
+  return header.slice('Bearer '.length).trim();
+}
+
+function handleRouteError(res: Response, error: unknown, fallbackMessage: string) {
+  if (error instanceof HttpError) {
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    const first = error.issues[0]?.message || 'Invalid input.';
+    res.status(400).json({ error: first });
+    return;
+  }
+  console.error(fallbackMessage, error);
+  res.status(500).json({ error: fallbackMessage });
+}
+
+// --- API Routes ---
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', serverNow: new Date().toISOString() });
+});
+
+app.post(
+  '/api/rooms',
+  rateLimit('create_room', 20, 60_000),
+  optionalAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const data = createRoomSchema.parse(req.body);
+      const durationSeconds = Math.round(data.durationMinutes * 60);
+      const created = await createRoom({
+        teacherUid: req.user?.uid ?? null,
+        teacherEmail: req.user?.email ?? null,
+        teacherName: data.teacherName,
+        schoolName: data.schoolName,
+        gameTitle: data.gameTitle,
+        className: data.className,
+        difficulty: data.difficulty,
+        durationSeconds,
+        maxParticipants: data.maxParticipants,
+        allowLateJoin: data.allowLateJoin,
+        leaderboardVisible: data.leaderboardVisible,
+        allowPause: data.allowPause,
+        startImmediately: data.startImmediately,
+      });
+      trackActiveRoom(created.room.roomCode, created.room.gameStatus, created.room.endTime);
+      res.status(201).json(created);
+    } catch (error) {
+      handleRouteError(res, error, 'Could not create room.');
+    }
+  },
+);
+
+app.get('/api/rooms/:code', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const room = await getPublicRoomInfo(code);
+    trackActiveRoom(room.roomCode, room.gameStatus, room.endTime);
+    res.json({ room });
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load room info.');
+  }
+});
+
+app.get('/api/rooms/:code/teacher', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const teacherToken = readBearer(req);
+    const payload = await getTeacherRoomPayload(code, teacherToken);
+    trackActiveRoom(payload.room.roomCode, payload.room.gameStatus, payload.room.endTime);
+    res.json(payload);
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load teacher dashboard.');
+  }
+});
+
+app.post('/api/rooms/:code/control', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const teacherToken = readBearer(req);
+    const { action } = roomActionSchema.parse(req.body);
+    const result = await updateRoomStatusByTeacher(code, teacherToken, action);
+    trackActiveRoom(result.room.roomCode, result.room.gameStatus, result.room.endTime);
+
+    if (action === 'end' || action === 'close') {
+      broadcastToRoom(code, {
+        type: 'room:ended',
+        room: result.room,
+        results: result.results ?? [],
+      });
+    } else {
+      broadcastToRoom(code, {
+        type: 'room:state',
+        room: result.room,
+      });
+      broadcastToRoom(
+        code,
+        {
+          type: 'participants:snapshot',
+          participants: result.participants,
+        },
+        ['teacher'],
+      );
+    }
+
+    res.json(result);
+  } catch (error) {
+    handleRouteError(res, error, 'Could not update room state.');
+  }
+});
+
+app.post(
+  '/api/rooms/:code/join',
+  rateLimit('join_room', 60, 60_000),
+  async (req, res) => {
+    try {
+      const code = req.params.code.trim();
+      if (!isValidRoomCode(code)) {
+        throw new HttpError(400, 'Room code must be 6 digits.');
+      }
+      const data = joinRoomSchema.parse(req.body);
+      const joined = await joinRoomAsStudent(code, data.studentName, data.className);
+      trackActiveRoom(
+        joined.payload.room.roomCode,
+        joined.payload.room.gameStatus,
+        joined.payload.room.endTime,
+      );
+
+      broadcastToRoom(code, {
+        type: 'room:state',
+        room: joined.payload.room,
+      });
+      broadcastToRoom(
+        code,
+        {
+          type: 'participant:updated',
+          participant: joined.liveRow,
+          counts: {
+            totalJoined: joined.payload.room.totalJoined,
+            activeCount: joined.payload.room.activeCount,
+            completedCount: joined.payload.room.completedCount,
+            playingCount: joined.payload.room.playingCount,
+          },
+        },
+        ['teacher'],
+      );
+
+      res.status(201).json(joined);
+    } catch (error) {
+      handleRouteError(res, error, 'Could not join room.');
+    }
+  },
+);
+
+app.get('/api/rooms/:code/student', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const token = readBearer(req);
+    const payload = await getStudentRoomPayload(code, token);
+    trackActiveRoom(payload.room.roomCode, payload.room.gameStatus, payload.room.endTime);
+    res.json(payload);
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load student game state.');
+  }
+});
+
+app.post(
+  '/api/rooms/:code/move',
+  rateLimit('move', 240, 60_000),
+  async (req, res) => {
+    try {
+      const code = req.params.code.trim();
+      if (!isValidRoomCode(code)) {
+        throw new HttpError(400, 'Room code must be 6 digits.');
+      }
+      const token = readBearer(req);
+      const data = moveSchema.parse(req.body);
+      const moved = await submitStudentBoardMove(
+        code,
+        token,
+        data.cellIndex ?? null,
+        data.value ?? null,
+        data.resetAll,
+      );
+
+      broadcastToRoom(
+        code,
+        {
+          type: 'participant:updated',
+          participant: moved.liveRow,
+          counts: {
+            totalJoined: moved.roomSummary.totalJoined,
+            activeCount: moved.roomSummary.activeCount,
+            completedCount: moved.roomSummary.completedCount,
+            playingCount: moved.roomSummary.playingCount,
+          },
+        },
+        ['teacher'],
+      );
+
+      if (moved.autoEnded) {
+        activeRoomDeadlines.delete(code);
+        broadcastToRoom(code, {
+          type: 'room:ended',
+          room: moved.roomSummary,
+          results: moved.leaderboard,
+        });
+      } else {
+        if (moved.roomSummary.leaderboardVisible || moved.justCompleted) {
+          broadcastToRoom(
+            code,
+            {
+              type: 'leaderboard:updated',
+              leaderboard: moved.leaderboard,
+            },
+            moved.roomSummary.leaderboardVisible ? undefined : ['teacher'],
+          );
+        }
+
+        if (moved.justCompleted) {
+          broadcastToRoom(code, {
+            type: 'room:state',
+            room: moved.roomSummary,
+          });
+        }
+      }
+
+      res.json(moved.payload);
+    } catch (error) {
+      handleRouteError(res, error, 'Could not save move.');
+    }
+  },
+);
+
+app.get('/api/rooms/:code/results', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const payload = await getResultsRoomPayload(code);
+    res.json(payload);
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load final results.');
+  }
+});
+
+app.get('/api/teacher/history', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const history = await getTeacherHistoryByUid(req.user!.uid);
+    res.json({ rooms: history });
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load teacher room history.');
+  }
+});
+
+// --- Server Boot with Vite Middleware in Dev ---
+const httpServer = http.createServer(app);
+const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+wss.on('connection', async (ws, req) => {
+  let meta: ClientMeta | null = null;
+  try {
+    const url = new URL(req.url ?? '/ws', 'http://localhost:3000');
+    const roomCode = (url.searchParams.get('room') ?? '').trim();
+    const roleParam = url.searchParams.get('role') ?? 'viewer';
+    const token = (url.searchParams.get('token') ?? '').trim();
+
+    if (!isValidRoomCode(roomCode)) {
+      ws.send(JSON.stringify({ type: 'error', message: 'Invalid room code.' }));
+      ws.close(1008, 'Invalid room code');
+      return;
+    }
+
+    let role: ClientMeta['role'] = 'viewer';
+    if (roleParam === 'teacher') {
+      await assertTeacherToken(roomCode, token);
+      role = 'teacher';
+    } else if (roleParam === 'student') {
+      await getStudentRoomPayload(roomCode, token);
+      role = 'student';
+    }
+
+    meta = { ws, roomCode, role };
+    let set = roomChannels.get(roomCode);
+    if (!set) {
+      set = new Set();
+      roomChannels.set(roomCode, set);
+    }
+    set.add(meta);
+
+    // Send initial authoritative room snapshot
+    const roomInfo = await getPublicRoomInfo(roomCode);
+    ws.send(JSON.stringify({ type: 'room:state', room: roomInfo }));
+  } catch (err) {
+    const msg = err instanceof HttpError ? err.message : 'Unable to connect to room channel.';
+    try {
+      ws.send(JSON.stringify({ type: 'error', message: msg }));
+      ws.close(1008, msg);
+    } catch {
+      // Ignore closed socket
+    }
+    return;
+  }
+
+  ws.on('close', () => {
+    if (!meta) return;
+    const set = roomChannels.get(meta.roomCode);
+    if (set) {
+      set.delete(meta);
+      if (set.size === 0) roomChannels.delete(meta.roomCode);
+    }
+  });
+
+  ws.on('error', () => {
+    if (!meta) return;
+    const set = roomChannels.get(meta.roomCode);
+    if (set) {
+      set.delete(meta);
+      if (set.size === 0) roomChannels.delete(meta.roomCode);
+    }
+  });
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get(/^(?!\/api|\/ws).*/, (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  httpServer.listen(port, '0.0.0.0', () => {
+    console.log(`Sudoku Classroom Challenge server running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Server failed to start:', err);
+  process.exit(1);
+});
