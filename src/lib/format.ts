@@ -48,12 +48,18 @@ export function escapeCsvCell(value: string | number | null | undefined): string
   return str;
 }
 
+export function resolveShareableOrigin(origin: string): string {
+  const cleaned = origin.replace(/\/$/, '');
+  // Private dev preview URLs (ais-dev-*) return 403 to students; map to the shared host (ais-pre-*).
+  return cleaned.replace(/^(https:\/\/)ais-dev-/, '$1ais-pre-');
+}
+
 export function buildShortJoinPath(roomCode: string): string {
   return `/j/${roomCode}`;
 }
 
 export function buildShortJoinUrl(origin: string, roomCode: string): string {
-  return `${origin.replace(/\/$/, '')}/j/${roomCode}`;
+  return `${resolveShareableOrigin(origin)}/j/${roomCode}`;
 }
 
 export function buildWhatsAppShareUrl(gameTitle: string, roomCode: string, joinUrl: string): string {

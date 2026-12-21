@@ -53,7 +53,7 @@ export function SudokuBoard({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (disabled) return;
+      if (disabled || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
@@ -116,7 +116,6 @@ export function SudokuBoard({
           const isMatching =
             selectedValue > 0 && val === selectedValue && !isSelected;
           const isWrong = !isClue && val !== 0 && (invalidSet.has(idx) || conflicts.has(idx));
-          const isClueConflict = isClue && conflicts.has(idx);
           const cellNotes = notes[idx] ?? [];
 
           let bgClass = 'bg-white dark:bg-slate-900';
@@ -125,9 +124,9 @@ export function SudokuBoard({
           } else if (isWrong) {
             bgClass = 'bg-rose-50 dark:bg-rose-950/60';
           } else if (isMatching) {
-            bgClass = 'bg-indigo-50 dark:bg-indigo-950/50';
+            bgClass = 'bg-indigo-50/80 dark:bg-indigo-950/45';
           } else if (isPeer) {
-            bgClass = 'bg-slate-100/90 dark:bg-slate-800/70';
+            bgClass = 'bg-slate-50 dark:bg-slate-800/40';
           }
 
           const rightBorder =
@@ -145,9 +144,7 @@ export function SudokuBoard({
                 : 'border-b border-b-slate-200 dark:border-b-slate-700';
 
           const textClass = isClue
-            ? isClueConflict
-              ? 'text-rose-700 dark:text-rose-300 font-bold'
-              : 'text-slate-900 dark:text-slate-100 font-bold'
+            ? 'text-slate-900 dark:text-slate-100 font-bold'
             : isWrong
               ? 'text-rose-600 dark:text-rose-400 font-semibold'
               : 'text-indigo-700 dark:text-indigo-300 font-semibold';

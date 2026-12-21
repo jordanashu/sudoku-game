@@ -172,29 +172,48 @@ export function generateSudoku(
 
   const puzzle = solution.slice();
   const targetClues = DIFFICULTY_TARGET_CLUES[difficulty];
-  const indices = shuffle(
-    Array.from({ length: 81 }, (_, i) => i),
-    rng,
+  const rowCounts = Array<number>(9).fill(9);
+  const colCounts = Array<number>(9).fill(9);
+  const remaining = new Set<number>(
+    shuffle(
+      Array.from({ length: 81 }, (_, i) => i),
+      rng,
+    ),
   );
 
   let clues = 81;
-  // For fast generation at classroom scale, keep uniqueness check active
-  // with a strict step guard so expert always generates quickly and reliably.
-  for (const idx of indices) {
-    if (clues <= targetClues) break;
-    const saved = puzzle[idx];
-    puzzle[idx] = 0;
-
-    // Ensure unique solution for easy/medium/hard and early expert removals
-    if (difficulty !== 'expert' || clues > 30) {
-      if (countSolutions(puzzle, 2) !== 1) {
-        puzzle[idx] = saved;
-        continue;
+  while (clues > targetClues && remaining.size > 0) {
+    // Pick the candidate cell whose row + column currently hold the most clues
+    let bestIdx = -1;
+    let bestWeight = -1;
+    let checked = 0;
+    for (const idx of remaining) {
+      const r = Math.floor(idx / 9);
+      const c = idx % 9;
+      const weight = rowCounts[r] + colCounts[c];
+      if (weight > bestWeight) {
+        bestWeight = weight;
+        bestIdx = idx;
       }
-    } else if (countSolutions(puzzle, 2) !== 1) {
-      puzzle[idx] = saved;
+      checked++;
+      if (checked >= 24 && bestWeight >= 14) break;
+    }
+
+    if (bestIdx === -1) break;
+    remaining.delete(bestIdx);
+
+    const saved = puzzle[bestIdx];
+    puzzle[bestIdx] = 0;
+
+    if (countSolutions(puzzle, 2) !== 1) {
+      puzzle[bestIdx] = saved;
       continue;
     }
+
+    const r = Math.floor(bestIdx / 9);
+    const c = bestIdx % 9;
+    rowCounts[r]--;
+    colCounts[c]--;
     clues--;
   }
 

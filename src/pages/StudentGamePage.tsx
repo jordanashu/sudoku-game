@@ -57,6 +57,8 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
 
   const warned2mRef = useRef(false);
   const warned1mRef = useRef(false);
+  const moveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const moveSeqRef = useRef(0);
 
   const applyServerPayload = useCallback((data: StudentRoomPayload) => {
     setPayload(data);
@@ -150,7 +152,9 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
       if (!token || !room || room.gameStatus !== 'active') return;
       if (payload?.participant.status === 'completed') return;
 
-      // Optimistic local update for snappy feel
+      const seq = ++moveSeqRef.current;
+
+      // Optimistic local update for snappy single-cell feedback
       if (!resetAll && cellIndex !== null && value !== null && payload?.puzzle[cellIndex] === 0) {
         setBoardState((prev) => {
           const next = prev.slice();
@@ -169,37 +173,53 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
         setNotes({});
       }
 
-      try {
-        const res = await fetch(`/api/rooms/${roomCode}/move`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ cellIndex, value, resetAll }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || 'Could not save entry.');
-          void loadState();
-          return;
-        }
-        setError('');
-        const updated = data as StudentRoomPayload;
-        const hadWrongIncrease = updated.totalMistakes > (payload?.totalMistakes ?? 0);
-        applyServerPayload(updated);
+      // Serialize outgoing moves so rapid typing never races on the server or reverts cells
+      moveQueueRef.current = moveQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const res = await fetch(`/api/rooms/${roomCode}/move`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ cellIndex, value, resetAll }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              setError(data.error || 'Could not save entry.');
+              if (seq === moveSeqRef.current) {
+                void loadState();
+              }
+              return;
+            }
+            setError('');
+            const updated = data as StudentRoomPayload;
+            const hadWrongIncrease = updated.totalMistakes > (payload?.totalMistakes ?? 0);
 
-        if (updated.participant.status === 'completed') {
-          if (soundEnabled) playVictorySound();
-        } else if (hadWrongIncrease) {
-          if (soundEnabled) playErrorSound();
-        } else if (!resetAll && value && value > 0) {
-          if (soundEnabled) playPlaceSound();
-        }
-      } catch {
-        setError('Connection hiccup while saving move. Retrying sync...');
-        void loadState();
-      }
+            if (seq === moveSeqRef.current) {
+              applyServerPayload(updated);
+            } else {
+              // Keep live server stats/leaderboard fresh without clobbering newer optimistic cell entries
+              setLeaderboard(updated.leaderboard);
+              setRoom(updated.room);
+            }
+
+            if (updated.participant.status === 'completed') {
+              if (soundEnabled) playVictorySound();
+            } else if (hadWrongIncrease) {
+              if (soundEnabled) playErrorSound();
+            } else if (!resetAll && value && value > 0) {
+              if (soundEnabled) playPlaceSound();
+            }
+          } catch {
+            setError('Connection hiccup while saving move. Retrying sync...');
+            if (seq === moveSeqRef.current) {
+              void loadState();
+            }
+          }
+        });
     },
     [token, room, roomCode, payload, applyServerPayload, loadState, soundEnabled],
   );

@@ -835,75 +835,63 @@ export async function submitStudentBoardMove(
     const puzzle = parseBoard(room.puzzleData);
     const solution = parseBoard(room.solutionData);
 
-    const [attempt] = await db
-      .select()
-      .from(gameAttempts)
-      .where(eq(gameAttempts.participantId, participant.id))
-      .limit(1);
+    const txResult = await db.transaction(async (tx) => {
+      const [attempt] = await tx
+        .select()
+        .from(gameAttempts)
+        .where(eq(gameAttempts.participantId, participant.id))
+        .for('update')
+        .limit(1);
 
-    let nextBoard = attempt ? parseBoard(attempt.boardState) : puzzle.slice();
-    let totalMistakes = attempt?.totalMistakes ?? 0;
+      let nextBoard = attempt ? parseBoard(attempt.boardState) : puzzle.slice();
+      let totalMistakes = attempt?.totalMistakes ?? 0;
 
-    if (resetAll) {
-      nextBoard = puzzle.slice();
-    } else {
-      if (cellIndex === null || !Number.isInteger(cellIndex) || cellIndex < 0 || cellIndex >= 81) {
-        throw new HttpError(400, 'Invalid cell index.');
+      if (resetAll) {
+        nextBoard = puzzle.slice();
+      } else {
+        if (cellIndex === null || !Number.isInteger(cellIndex) || cellIndex < 0 || cellIndex >= 81) {
+          throw new HttpError(400, 'Invalid cell index.');
+        }
+        if (puzzle[cellIndex] !== 0) {
+          throw new HttpError(400, 'Pre-filled clue cells cannot be modified.');
+        }
+        if (value === null || !Number.isInteger(value) || value < 0 || value > 9) {
+          throw new HttpError(400, 'Cell value must be between 0 and 9.');
+        }
+
+        const prevValue = nextBoard[cellIndex];
+        nextBoard[cellIndex] = value;
+
+        // Track total mistakes whenever a student places a new wrong digit
+        if (value !== 0 && value !== prevValue && value !== solution[cellIndex]) {
+          totalMistakes++;
+        }
       }
-      if (puzzle[cellIndex] !== 0) {
-        throw new HttpError(400, 'Pre-filled clue cells cannot be modified.');
+
+      const sanitizedBoard = sanitizeBoardAgainstPuzzle(puzzle, nextBoard);
+      const evaluation = evaluateBoard(puzzle, solution, sanitizedBoard, totalMistakes);
+
+      let completionTimeSec: number | null = attempt?.completionTimeSec ?? null;
+      let completedAt: Date | null = attempt?.completedAt ?? null;
+      let nextStatus: ParticipantStatus = 'playing';
+      let justCompleted = false;
+
+      if (evaluation.isComplete) {
+        const startMs = room.startTime ? room.startTime.getTime() : now.getTime();
+        completionTimeSec = Math.min(
+          room.durationSeconds,
+          Math.max(1, Math.round((now.getTime() - startMs) / 1000)),
+        );
+        completedAt = now;
+        nextStatus = 'completed';
+        justCompleted = true;
       }
-      if (value === null || !Number.isInteger(value) || value < 0 || value > 9) {
-        throw new HttpError(400, 'Cell value must be between 0 and 9.');
-      }
 
-      const prevValue = nextBoard[cellIndex];
-      nextBoard[cellIndex] = value;
-
-      // Track total mistakes whenever a student places a new wrong digit
-      if (value !== 0 && value !== prevValue && value !== solution[cellIndex]) {
-        totalMistakes++;
-      }
-    }
-
-    const sanitizedBoard = sanitizeBoardAgainstPuzzle(puzzle, nextBoard);
-    const evaluation = evaluateBoard(puzzle, solution, sanitizedBoard, totalMistakes);
-
-    let completionTimeSec: number | null = attempt?.completionTimeSec ?? null;
-    let completedAt: Date | null = attempt?.completedAt ?? null;
-    let nextStatus: ParticipantStatus = 'playing';
-    let justCompleted = false;
-
-    if (evaluation.isComplete) {
-      const startMs = room.startTime ? room.startTime.getTime() : now.getTime();
-      completionTimeSec = Math.min(
-        room.durationSeconds,
-        Math.max(1, Math.round((now.getTime() - startMs) / 1000)),
-      );
-      completedAt = now;
-      nextStatus = 'completed';
-      justCompleted = true;
-    }
-
-    await db
-      .insert(gameAttempts)
-      .values({
-        roomId: room.id,
-        participantId: participant.id,
-        boardState: JSON.stringify(sanitizedBoard),
-        score: evaluation.score,
-        correctEntries: evaluation.correctEntries,
-        incorrectEntries: evaluation.incorrectEntries,
-        totalMistakes,
-        totalEditable: evaluation.totalEditable,
-        completionTimeSec,
-        completedAt,
-        attemptStatus: nextStatus,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: gameAttempts.participantId,
-        set: {
+      await tx
+        .insert(gameAttempts)
+        .values({
+          roomId: room.id,
+          participantId: participant.id,
           boardState: JSON.stringify(sanitizedBoard),
           score: evaluation.score,
           correctEntries: evaluation.correctEntries,
@@ -914,13 +902,39 @@ export async function submitStudentBoardMove(
           completedAt,
           attemptStatus: nextStatus,
           updatedAt: now,
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: gameAttempts.participantId,
+          set: {
+            boardState: JSON.stringify(sanitizedBoard),
+            score: evaluation.score,
+            correctEntries: evaluation.correctEntries,
+            incorrectEntries: evaluation.incorrectEntries,
+            totalMistakes,
+            totalEditable: evaluation.totalEditable,
+            completionTimeSec,
+            completedAt,
+            attemptStatus: nextStatus,
+            updatedAt: now,
+          },
+        });
 
-    await db
-      .update(participants)
-      .set({ status: nextStatus })
-      .where(eq(participants.id, participant.id));
+      await tx
+        .update(participants)
+        .set({ status: nextStatus })
+        .where(eq(participants.id, participant.id));
+
+      return {
+        sanitizedBoard,
+        evaluation,
+        totalMistakes,
+        completionTimeSec,
+        nextStatus,
+        justCompleted,
+      };
+    });
+
+    const { sanitizedBoard, evaluation, totalMistakes, completionTimeSec, nextStatus, justCompleted } = txResult;
 
     // Trigger automatic game ending strictly on a server-validated complete puzzle
     let autoEnded = false;

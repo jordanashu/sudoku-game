@@ -23,6 +23,7 @@ import {
   computeRemainingMs,
   formatDuration,
   formatRemainingMs,
+  resolveShareableOrigin,
 } from '../lib/format.ts';
 import {
   downloadCsvReport,
@@ -168,8 +169,11 @@ export function TeacherDashboardPage({
 
   const resultsUrl = useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/results/${roomCode}`;
+    return `${resolveShareableOrigin(origin)}/results/${roomCode}`;
   }, [roomCode]);
+
+  const isPrivateDevHost =
+    typeof window !== 'undefined' && /^https:\/\/ais-dev-/.test(window.location.origin);
 
   const teacherUrl = useMemo(
     () => (token ? buildTeacherControlUrl(roomCode, token) : ''),
@@ -529,6 +533,11 @@ export function TeacherDashboardPage({
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 break-all">
                 Join Link: <span className="font-medium text-slate-900 dark:text-slate-200">{joinUrl}</span>
               </p>
+              {isPrivateDevHost && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                  Using the shared app URL so students avoid 403 errors. Publish the app for open public access.
+                </p>
+              )}
             </div>
 
             <div className="text-left sm:text-right">

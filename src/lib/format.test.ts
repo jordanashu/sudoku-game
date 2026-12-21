@@ -7,6 +7,7 @@ import {
   escapeCsvCell,
   formatDuration,
   isValidRoomCode,
+  resolveShareableOrigin,
 } from './format';
 
 test('formatDuration formats seconds as MM:SS or -- when missing', () => {
@@ -45,5 +46,17 @@ test('short join URL helpers produce clean /j/<code> links with no tokens', () =
   assert.equal(
     buildShortJoinUrl('https://school.example.com/', '482915'),
     'https://school.example.com/j/482915',
+  );
+  assert.equal(
+    resolveShareableOrigin('https://ais-dev-abc123.asia-northeast1.run.app/'),
+    'https://ais-pre-abc123.asia-northeast1.run.app',
+  );
+  assert.equal(
+    buildShortJoinUrl('https://ais-dev-abc123.asia-northeast1.run.app', '469710'),
+    'https://ais-pre-abc123.asia-northeast1.run.app/j/469710',
+  );
+  assert.equal(
+    resolveShareableOrigin('http://localhost:3000'),
+    'http://localhost:3000',
   );
 });

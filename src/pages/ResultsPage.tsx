@@ -9,7 +9,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { PodiumView } from '../components/PodiumView.tsx';
-import { capitalize, formatDuration } from '../lib/format.ts';
+import { capitalize, formatDuration, resolveShareableOrigin } from '../lib/format.ts';
 import {
   downloadCsvReport,
   downloadExcelReport,
@@ -53,7 +53,7 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
   }, [roomCode]);
 
   async function handleCopyShareLink() {
-    const shareUrl = `${window.location.origin}/results/${roomCode}`;
+    const shareUrl = `${resolveShareableOrigin(window.location.origin)}/results/${roomCode}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);

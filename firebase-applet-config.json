@@ -3,6 +3,7 @@
   "appId": "1:425310862495:web:70665f0092fbf10de6f6aa",
   "apiKey": "AIzaSyDBpHn7E3xJL74XSVkCnV57SBirlmyuq04",
   "authDomain": "long-dynamo-0bcxw.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-sudokuclassroomc-098f646b-6904-4e96-9db6-9ceae1c07913",
   "storageBucket": "long-dynamo-0bcxw.firebasestorage.app",
   "messagingSenderId": "425310862495",
   "measurementId": "",
