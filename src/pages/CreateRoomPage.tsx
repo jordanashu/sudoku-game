@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Sparkles } from 'lucide-react';
+import { MotionReveal } from '../components/GameMotion.tsx';
 import type { Difficulty } from '../lib/sudoku.ts';
 import { optionalAuthHeaders } from '../lib/firebase.ts';
 import { setTeacherToken } from '../lib/session.ts';
@@ -8,11 +9,11 @@ interface CreateRoomPageProps {
   onNavigate: (path: string) => void;
 }
 
-const DIFFICULTIES: Array<{ value: Difficulty; label: string; desc: string }> = [
-  { value: 'easy', label: 'Easy', desc: '44 clues · Great warm-up' },
-  { value: 'medium', label: 'Medium', desc: '36 clues · Balanced challenge' },
-  { value: 'hard', label: 'Hard', desc: '30 clues · Deeper logic' },
-  { value: 'expert', label: 'Expert', desc: '25 clues · Advanced contest' },
+const DIFFICULTIES: Array<{ value: Difficulty; label: string; desc: string; glow: string }> = [
+  { value: 'easy', label: 'Easy', desc: '44 clues · Warm-up', glow: 'from-emerald-500 to-teal-500' },
+  { value: 'medium', label: 'Medium', desc: '36 clues · Balanced', glow: 'from-sky-500 to-indigo-500' },
+  { value: 'hard', label: 'Hard', desc: '30 clues · Deeper logic', glow: 'from-violet-500 to-purple-600' },
+  { value: 'expert', label: 'Expert', desc: '25 clues · Pro contest', glow: 'from-fuchsia-500 to-rose-500' },
 ];
 
 const PRESET_DURATIONS = [5, 10, 15, 20, 30];
@@ -98,33 +99,37 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
+    <MotionReveal className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-14">
       <button
         type="button"
         onClick={() => onNavigate('/')}
-        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+        className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 dark:text-indigo-200/80 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back to Home</span>
       </button>
 
       <div className="mt-6">
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-slate-100">
-          Create a Classroom Room
+        <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.16em] text-violet-600 dark:text-sky-300">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Teacher Room Studio</span>
+        </div>
+        <h1 className="mt-1.5 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white">
+          Create a <span className="gaming-glow-text">Classroom Room</span>
         </h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-400">
-          No login required. Configure your Sudoku match and get a shareable 6-digit code and QR invite immediately.
+        <p className="mt-2 font-medium text-slate-600 dark:text-indigo-100/75">
+          No login required. Configure your Sudoku match and get a shareable 6-digit code, short link, and QR invite immediately.
         </p>
       </div>
 
       <form
         onSubmit={handleSubmit}
-        className="mt-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-8"
+        className="mt-8 gaming-card-strong p-6 sm:p-8 space-y-8"
       >
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+            className="rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-700 dark:text-rose-200"
           >
             {error}
           </div>
@@ -135,9 +140,9 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
           <div className="sm:col-span-2">
             <label
               htmlFor="game-title"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
             >
-              Game Title <span className="text-rose-600">*</span>
+              Game Title <span className="text-rose-500">*</span>
             </label>
             <input
               id="game-title"
@@ -147,14 +152,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               value={gameTitle}
               onChange={(e) => setGameTitle(e.target.value)}
               placeholder="e.g., Grade 8 Friday Logic Challenge"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="gaming-input"
             />
           </div>
 
           <div>
             <label
               htmlFor="teacher-name"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
             >
               Teacher Name (optional)
             </label>
@@ -165,14 +170,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               value={teacherName}
               onChange={(e) => setTeacherName(e.target.value)}
               placeholder="e.g., Ms. Sharma"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="gaming-input"
             />
           </div>
 
           <div>
             <label
               htmlFor="class-name"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
             >
               Class / Section (optional)
             </label>
@@ -183,14 +188,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               value={className}
               onChange={(e) => setClassName(e.target.value)}
               placeholder="e.g., Grade 8A"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="gaming-input"
             />
           </div>
 
           <div className="sm:col-span-2">
             <label
               htmlFor="school-name"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
             >
               School Name (optional, included on reports)
             </label>
@@ -201,14 +206,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               value={schoolName}
               onChange={(e) => setSchoolName(e.target.value)}
               placeholder="e.g., Springfield Public School"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="gaming-input"
             />
           </div>
         </div>
 
         {/* Difficulty */}
         <div>
-          <span className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-3">
+          <span className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-3">
             Sudoku Difficulty
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -219,14 +224,17 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
                   key={d.value}
                   type="button"
                   onClick={() => setDifficulty(d.value)}
-                  className={`rounded-xl border p-3.5 text-left transition-colors ${
+                  className={`relative rounded-2xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 ${
                     active
-                      ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      ? 'border-violet-500 dark:border-sky-400 bg-gradient-to-br from-violet-600/15 via-indigo-600/15 to-sky-500/15 dark:from-violet-500/25 dark:to-sky-500/20 shadow-[0_10px_28px_-10px_rgba(99,102,241,0.55)]'
+                      : 'border-indigo-200/80 dark:border-white/[0.12] bg-white/70 dark:bg-white/[0.04] hover:border-indigo-400/60 dark:hover:border-violet-400/40'
                   }`}
                 >
-                  <div className="font-semibold text-sm">{d.label}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <div className={`w-7 h-1.5 rounded-full bg-gradient-to-r ${d.glow} mb-2.5`} />
+                  <div className="font-display font-extrabold text-sm text-slate-900 dark:text-white">
+                    {d.label}
+                  </div>
+                  <div className="text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-1">
                     {d.desc}
                   </div>
                 </button>
@@ -237,19 +245,19 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
 
         {/* Duration & Capacity */}
         <div className="space-y-4">
-          <span className="block text-sm font-medium text-slate-800 dark:text-slate-200">
+          <span className="block text-sm font-bold text-slate-800 dark:text-indigo-100">
             Game Duration
           </span>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {PRESET_DURATIONS.map((mins) => (
               <button
                 key={mins}
                 type="button"
                 onClick={() => setDurationPreset(mins)}
-                className={`px-4 py-2 rounded-lg border text-sm font-medium tabular-nums transition-colors ${
+                className={`px-4 py-2 rounded-xl border text-sm font-bold tabular-nums transition-all duration-200 hover:-translate-y-0.5 ${
                   durationPreset === mins
-                    ? 'border-indigo-600 bg-indigo-600 text-white'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    ? 'border-transparent bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 text-white shadow-[0_8px_22px_-8px_rgba(99,102,241,0.65)]'
+                    : 'border-indigo-200 dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.05] text-slate-800 dark:text-indigo-100 hover:border-violet-400/60'
                 }`}
               >
                 {mins} min
@@ -258,10 +266,10 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
             <button
               type="button"
               onClick={() => setDurationPreset('custom')}
-              className={`px-4 py-2 rounded-lg border text-sm font-medium transition-colors ${
+              className={`px-4 py-2 rounded-xl border text-sm font-bold transition-all duration-200 hover:-translate-y-0.5 ${
                 durationPreset === 'custom'
-                  ? 'border-indigo-600 bg-indigo-600 text-white'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  ? 'border-transparent bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 text-white shadow-[0_8px_22px_-8px_rgba(99,102,241,0.65)]'
+                  : 'border-indigo-200 dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.05] text-slate-800 dark:text-indigo-100 hover:border-violet-400/60'
               }`}
             >
               Custom
@@ -272,7 +280,7 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
             <div className="max-w-[200px]">
               <label
                 htmlFor="custom-duration"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                className="block text-xs font-bold text-slate-600 dark:text-indigo-200/80 mb-1"
               >
                 Minutes (1–120)
               </label>
@@ -283,7 +291,7 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
                 max={120}
                 value={customMinutes}
                 onChange={(e) => setCustomMinutes(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="gaming-input font-mono font-bold tabular-nums"
               />
             </div>
           )}
@@ -291,7 +299,7 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
           <div className="max-w-[240px] pt-2">
             <label
               htmlFor="max-participants"
-              className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+              className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
             >
               Maximum Participants
             </label>
@@ -302,100 +310,79 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               max={500}
               value={maxParticipants}
               onChange={(e) => setMaxParticipants(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="gaming-input font-mono font-bold tabular-nums"
             />
           </div>
         </div>
 
         {/* Toggles */}
-        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={allowLateJoin}
-              onChange={(e) => setAllowLateJoin(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>
-              <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
-                Allow late joining
+        <div className="pt-6 border-t border-indigo-200/70 dark:border-white/[0.10] grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {[
+            {
+              checked: allowLateJoin,
+              onChange: setAllowLateJoin,
+              title: 'Allow late joining',
+              desc: 'Students can join even after the game timer starts.',
+            },
+            {
+              checked: leaderboardVisible,
+              onChange: setLeaderboardVisible,
+              title: 'Show live leaderboard to students',
+              desc: 'Displays class rankings while the puzzle is active.',
+            },
+            {
+              checked: allowPause,
+              onChange: setAllowPause,
+              title: 'Enable teacher pause button',
+              desc: 'Lets you temporarily freeze the countdown for announcements.',
+            },
+            {
+              checked: startImmediately,
+              onChange: setStartImmediately,
+              title: 'Start game immediately',
+              desc: 'Leave unchecked to gather students in the waiting lobby first.',
+            },
+          ].map((opt) => (
+            <label
+              key={opt.title}
+              className="flex items-start gap-3 cursor-pointer rounded-xl border border-indigo-200/60 dark:border-white/[0.08] bg-indigo-50/40 dark:bg-white/[0.03] p-3.5 hover:border-violet-400/50 transition-colors"
+            >
+              <input
+                type="checkbox"
+                checked={opt.checked}
+                onChange={(e) => opt.onChange(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-indigo-300 text-violet-600 focus:ring-violet-500 accent-violet-600"
+              />
+              <span>
+                <span className="block text-sm font-bold text-slate-900 dark:text-white">
+                  {opt.title}
+                </span>
+                <span className="block text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-0.5">
+                  {opt.desc}
+                </span>
               </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Students can join even after the game timer starts.
-              </span>
-            </span>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={leaderboardVisible}
-              onChange={(e) => setLeaderboardVisible(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>
-              <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
-                Show live leaderboard to students
-              </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Displays class rankings while the puzzle is active.
-              </span>
-            </span>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={allowPause}
-              onChange={(e) => setAllowPause(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>
-              <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
-                Enable teacher pause button
-              </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Lets you temporarily freeze the countdown for announcements.
-              </span>
-            </span>
-          </label>
-
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={startImmediately}
-              onChange={(e) => setStartImmediately(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>
-              <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
-                Start game immediately
-              </span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Leave unchecked to gather students in the waiting lobby first.
-              </span>
-            </span>
-          </label>
+            </label>
+          ))}
         </div>
 
-        <div className="pt-2 flex items-center justify-end gap-3">
+        <div className="pt-2 flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary px-5 py-2.5 rounded-xl text-sm"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-60 transition-colors"
+            className="gaming-btn-primary px-7 py-3 rounded-xl text-sm sm:text-base"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{submitting ? 'Generating Puzzle...' : 'Create Room & Get Code'}</span>
           </button>
         </div>
       </form>
-    </div>
+    </MotionReveal>
   );
 }

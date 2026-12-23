@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Loader2, Users } from 'lucide-react';
+import { ArrowLeft, Loader2, Sparkles, Trophy, Users } from 'lucide-react';
+import { MotionReveal } from '../components/GameMotion.tsx';
 import { capitalize, formatDuration, isValidRoomCode } from '../lib/format.ts';
 import { setStudentToken } from '../lib/session.ts';
 import type { PublicRoomSummary } from '../lib/types.ts';
@@ -92,33 +93,37 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
   }
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
+    <MotionReveal className="max-w-xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
       <button
         type="button"
         onClick={() => onNavigate('/')}
-        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+        className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 dark:text-indigo-200/80 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back to Home</span>
       </button>
 
       <div className="mt-6">
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-slate-100">
-          Join a Sudoku Game
+        <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.16em] text-violet-600 dark:text-sky-300">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Student Game Portal</span>
+        </div>
+        <h1 className="mt-1.5 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white">
+          Join a <span className="gaming-glow-text">Sudoku Game</span>
         </h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-400">
-          No account or password needed. Enter the 6-digit code shared by your teacher.
+        <p className="mt-2 font-medium text-slate-600 dark:text-indigo-100/75">
+          No account or password needed. Enter the 6-digit code shared by your teacher and jump straight into the arena.
         </p>
       </div>
 
       <form
         onSubmit={handleSubmit}
-        className="mt-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5"
+        className="mt-8 gaming-card-strong p-6 sm:p-8 space-y-5"
       >
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+            className="rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-700 dark:text-rose-200"
           >
             {error}
           </div>
@@ -127,9 +132,9 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
         <div>
           <label
             htmlFor="room-code"
-            className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+            className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
           >
-            6-Digit Room Code <span className="text-rose-600">*</span>
+            6-Digit Room Code <span className="text-rose-500">*</span>
           </label>
           <input
             id="room-code"
@@ -140,31 +145,34 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
             value={roomCode}
             onChange={(e) => setRoomCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             placeholder="482915"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 font-mono text-2xl tracking-[0.2em] text-center text-slate-900 dark:text-slate-100 placeholder:text-slate-300 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="gaming-input py-3.5 font-mono text-3xl font-extrabold tracking-[0.26em] text-center text-indigo-700 dark:text-sky-200 shadow-[inset_0_0_24px_rgba(99,102,241,0.12)]"
           />
           {checking && (
-            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Checking room code...
+            <p className="mt-2 text-xs font-bold text-indigo-600 dark:text-sky-300 flex items-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Checking room code...</span>
             </p>
           )}
           {previewError && (
-            <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{previewError}</p>
+            <p className="mt-2 text-xs font-bold text-rose-600 dark:text-rose-300">
+              {previewError}
+            </p>
           )}
           {preview && (
-            <div className="mt-3 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/30 p-3.5 text-sm">
-              <div className="font-semibold text-slate-900 dark:text-slate-100">
+            <div className="mt-3 rounded-2xl border border-violet-400/40 bg-gradient-to-r from-violet-500/10 via-indigo-500/10 to-sky-500/10 p-4 text-sm">
+              <div className="font-display text-base font-extrabold text-slate-900 dark:text-white">
                 {preview.gameTitle}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
-                <span>{capitalize(preview.difficulty)}</span>
-                <span aria-hidden="true">·</span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-slate-700 dark:text-indigo-200/85">
+                <span className="text-violet-700 dark:text-sky-300">{capitalize(preview.difficulty)}</span>
+                <span aria-hidden="true">•</span>
                 <span>{formatDuration(preview.durationSeconds)}</span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">•</span>
                 <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Users className="w-3 h-3" />
+                  <Users className="w-3.5 h-3.5 text-indigo-500 dark:text-sky-400" />
                   {preview.totalJoined} joined
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">•</span>
                 <span>{capitalize(preview.gameStatus)}</span>
               </div>
             </div>
@@ -174,9 +182,9 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
         <div>
           <label
             htmlFor="student-name"
-            className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+            className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
           >
-            Student Full Name <span className="text-rose-600">*</span>
+            Student Full Name <span className="text-rose-500">*</span>
           </label>
           <input
             id="student-name"
@@ -186,14 +194,14 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
             value={studentName}
             onChange={(e) => setStudentName(e.target.value)}
             placeholder="e.g., Priya Sharma"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="gaming-input"
           />
         </div>
 
         <div>
           <label
             htmlFor="student-class"
-            className="block text-sm font-medium text-slate-800 dark:text-slate-200 mb-1.5"
+            className="block text-sm font-bold text-slate-800 dark:text-indigo-100 mb-1.5"
           >
             Class / Section (optional)
           </label>
@@ -204,14 +212,14 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
             value={className}
             onChange={(e) => setClassName(e.target.value)}
             placeholder="e.g., Grade 8A"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="gaming-input"
           />
         </div>
 
         <button
           type="submit"
           disabled={joining}
-          className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-base disabled:opacity-60 transition-colors"
+          className="gaming-btn-primary w-full py-3.5 rounded-2xl text-base"
         >
           {joining && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>{joining ? 'Joining Lobby...' : 'Join Classroom Game'}</span>
@@ -221,12 +229,13 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
           <button
             type="button"
             onClick={() => onNavigate(`/results/${roomCode.trim()}`)}
-            className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary w-full py-3 rounded-2xl text-sm"
           >
-            View Final Leaderboard
+            <Trophy className="w-4 h-4 text-amber-400" />
+            <span>View Final Leaderboard</span>
           </button>
         )}
       </form>
-    </div>
+    </MotionReveal>
   );
 }

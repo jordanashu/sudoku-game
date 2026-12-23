@@ -6,7 +6,6 @@ import {
   FileSpreadsheet,
   FileText,
   Link2,
-  Loader2,
   Pause,
   Play,
   Share2,
@@ -14,6 +13,7 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
+import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
 import { PodiumView } from '../components/PodiumView.tsx';
 import { QrCodeCanvas } from '../components/QrCodeCanvas.tsx';
 import {
@@ -249,13 +249,13 @@ export function TeacherDashboardPage({
   if (!token) {
     return (
       <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 space-y-5">
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+        <div className="gaming-card-strong p-8 space-y-5">
+          <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
             Teacher Control Access
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-sm font-medium text-slate-600 dark:text-indigo-200/80">
             Enter your teacher control token for room{' '}
-            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+            <span className="font-mono font-bold text-slate-900 dark:text-white">
               {roomCode}
             </span>{' '}
             to open the live monitoring dashboard, or open your saved teacher control link.
@@ -265,7 +265,7 @@ export function TeacherDashboardPage({
             value={manualToken}
             onChange={(e) => setManualToken(e.target.value)}
             placeholder="Paste teacher control token"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="gaming-input text-sm"
           />
           <button
             type="button"
@@ -276,7 +276,7 @@ export function TeacherDashboardPage({
               setToken(trimmed);
               void loadDashboard(trimmed);
             }}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
+            className="gaming-btn-primary w-full py-3 rounded-xl text-sm"
           >
             Unlock Dashboard
           </button>
@@ -287,26 +287,33 @@ export function TeacherDashboardPage({
 
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
+        <div className="gaming-loader-ring" aria-hidden="true" />
+        <p className="text-sm font-bold text-slate-600 dark:text-indigo-200/80">
+          Loading teacher control room...
+        </p>
       </div>
     );
   }
 
   if (!room) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Unable to open room {roomCode}
-        </h1>
-        <p className="text-sm text-rose-600 dark:text-rose-400">{error || 'Room not found.'}</p>
-        <button
-          type="button"
-          onClick={() => onNavigate('/create')}
-          className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
-        >
-          Create a New Room
-        </button>
+      <div className="max-w-lg mx-auto px-4 py-16">
+        <div className="gaming-card-strong p-8 text-center space-y-4">
+          <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+            Unable to open room {roomCode}
+          </h1>
+          <p className="text-sm font-bold text-rose-600 dark:text-rose-300">
+            {error || 'Room not found.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/create')}
+            className="gaming-btn-primary px-5 py-2.5 rounded-xl text-sm"
+          >
+            Create a New Room
+          </button>
+        </div>
       </div>
     );
   }
@@ -326,57 +333,49 @@ export function TeacherDashboardPage({
   });
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+    <MotionReveal className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
-            <span>Teacher Dashboard</span>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 lg:gap-6">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-bold text-slate-600 dark:text-indigo-200/80">
+            <span className="text-violet-600 dark:text-sky-300 whitespace-nowrap">Teacher Dashboard</span>
             {room.className && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{room.className}</span>
-              </>
+              <span className="whitespace-nowrap">• {room.className}</span>
             )}
-            <span aria-hidden="true">·</span>
-            <span>{capitalize(room.difficulty)}</span>
-            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">• {capitalize(room.difficulty)}</span>
             <span
-              className={`font-medium ${
+              className={`whitespace-nowrap ${
                 room.gameStatus === 'active'
-                  ? 'text-emerald-700 dark:text-emerald-400'
+                  ? 'text-emerald-600 dark:text-emerald-300'
                   : room.gameStatus === 'paused'
-                    ? 'text-amber-700 dark:text-amber-400'
+                    ? 'text-amber-600 dark:text-amber-300'
                     : room.gameStatus === 'waiting'
-                      ? 'text-indigo-700 dark:text-indigo-400'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'text-indigo-600 dark:text-sky-300'
+                      : 'text-slate-600 dark:text-indigo-200/70'
               }`}
             >
-              Status: {capitalize(room.gameStatus)}
+              • Status: {capitalize(room.gameStatus)}
             </span>
             {connected && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                  Live
-                </span>
-              </>
+              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-300 whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                Live
+              </span>
             )}
           </div>
-          <h1 className="mt-1 font-display text-3xl font-bold text-slate-900 dark:text-slate-100">
+          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white truncate">
             {room.gameTitle}
           </h1>
         </div>
 
         {/* Teacher Action Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
           {room.gameStatus === 'waiting' && (
             <button
               type="button"
               disabled={actionBusy}
               onClick={() => void sendControlAction('start')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
+              className="gaming-btn-emerald px-4 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap"
             >
               <Play className="w-4 h-4" />
               <span>Start Game</span>
@@ -388,7 +387,7 @@ export function TeacherDashboardPage({
               type="button"
               disabled={actionBusy}
               onClick={() => void sendControlAction('pause')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-sm font-semibold disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/50 bg-amber-500/15 text-amber-800 dark:text-amber-200 hover:bg-amber-500/25 text-xs sm:text-sm font-bold disabled:opacity-50 transition-all whitespace-nowrap"
             >
               <Pause className="w-4 h-4" />
               <span>Pause Game</span>
@@ -400,7 +399,7 @@ export function TeacherDashboardPage({
               type="button"
               disabled={actionBusy}
               onClick={() => void sendControlAction('resume')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
+              className="gaming-btn-emerald px-4 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap"
             >
               <Play className="w-4 h-4" />
               <span>Resume Game</span>
@@ -412,7 +411,7 @@ export function TeacherDashboardPage({
               type="button"
               disabled={actionBusy}
               onClick={() => setConfirmEnd('end')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold disabled:opacity-50 shadow-[0_8px_22px_-8px_rgba(225,29,72,0.65)] transition-all whitespace-nowrap"
             >
               <Square className="w-4 h-4" />
               <span>End Game</span>
@@ -424,7 +423,7 @@ export function TeacherDashboardPage({
               type="button"
               disabled={actionBusy}
               onClick={() => setConfirmEnd('close')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium disabled:opacity-50 transition-colors"
+              className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap"
             >
               <XCircle className="w-4 h-4" />
               <span>Close Room</span>
@@ -434,7 +433,7 @@ export function TeacherDashboardPage({
           <button
             type="button"
             onClick={() => onNavigate(`/results/${roomCode}`)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
+            className="gaming-btn-primary px-3.5 py-2 rounded-xl text-xs sm:text-sm whitespace-nowrap"
           >
             <Trophy className="w-4 h-4" />
             <span>View Leaderboard</span>
@@ -445,7 +444,7 @@ export function TeacherDashboardPage({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+          className="rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-700 dark:text-rose-200"
         >
           {error}
         </div>
@@ -453,8 +452,8 @@ export function TeacherDashboardPage({
 
       {/* Confirmation bar for End/Close */}
       {confirmEnd && (
-        <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 flex flex-wrap items-center justify-between gap-4">
-          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+        <div className="rounded-2xl border border-amber-400/50 bg-amber-500/15 p-4 flex flex-wrap items-center justify-between gap-4 backdrop-blur-md">
+          <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
             {confirmEnd === 'end'
               ? 'End the game now and automatically calculate final Gold, Silver, and Bronze rankings?'
               : 'Close this room? Students will no longer be able to join or submit moves.'}
@@ -463,14 +462,14 @@ export function TeacherDashboardPage({
             <button
               type="button"
               onClick={() => setConfirmEnd(null)}
-              className="px-3.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200"
+              className="gaming-btn-secondary px-3.5 py-1.5 rounded-lg text-xs"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => void sendControlAction(confirmEnd)}
-              className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+              className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors"
             >
               Confirm {confirmEnd === 'end' ? 'End Game' : 'Close Room'}
             </button>
@@ -480,77 +479,81 @@ export function TeacherDashboardPage({
 
       {/* Automatic / Final Game Ended Banner */}
       {(room.gameStatus === 'ended' || room.gameStatus === 'closed') && (
-        <div
-          data-testid="teacher-ended-banner"
-          className="rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-              <Trophy className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                {room.endedReason === 'first_completion' && room.winnerName
-                  ? `Winner Declared! ${room.winnerName} completed the puzzle first.`
-                  : room.endedReason === 'time_expired'
-                    ? 'Time Is Up — Final Rankings Ready'
-                    : room.gameStatus === 'closed'
-                      ? 'Room Closed — Final Rankings Saved'
-                      : 'Game Ended — Final Rankings Ready'}
-              </h2>
-              <p className="text-sm text-slate-700 dark:text-slate-300 mt-0.5">
-                {room.endedReason === 'first_completion'
-                  ? 'The game ended automatically, the timer stopped, and every participant’s board was locked and ranked.'
-                  : 'All participant progress has been locked and ranked automatically by the server.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate(`/results/${roomCode}`)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+        <>
+          <WinnerCelebration active={room.endedReason === 'first_completion' && Boolean(room.winnerName)} />
+          <div
+            data-testid="teacher-ended-banner"
+            className="rounded-2xl border-2 border-amber-400/60 bg-gradient-to-r from-amber-500/15 via-violet-500/10 to-sky-500/10 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 backdrop-blur-xl shadow-[0_12px_36px_-14px_rgba(245,158,11,0.45)]"
           >
-            <Trophy className="w-4 h-4" />
-            <span>Open Public Results</span>
-          </button>
-        </div>
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-lg">
+                <Trophy className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                  {room.endedReason === 'first_completion' && room.winnerName
+                    ? `Winner Declared! ${room.winnerName} completed the puzzle first.`
+                    : room.endedReason === 'time_expired'
+                      ? 'Time Is Up — Final Rankings Ready'
+                      : room.gameStatus === 'closed'
+                        ? 'Room Closed — Final Rankings Saved'
+                        : 'Game Ended — Final Rankings Ready'}
+                </h2>
+                <p className="text-sm font-medium text-slate-700 dark:text-indigo-100/80 mt-0.5">
+                  {room.endedReason === 'first_completion'
+                    ? 'The game ended automatically, the timer stopped, and every participant’s board was locked and ranked.'
+                    : 'All participant progress has been locked and ranked automatically by the server.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate(`/results/${roomCode}`)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white text-sm font-bold shadow-md transition-all whitespace-nowrap"
+            >
+              <Trophy className="w-4 h-4" />
+              <span>Open Public Results</span>
+            </button>
+          </div>
+        </>
       )}
 
       {/* Room Code + Share + QR Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="lg:col-span-8 gaming-card-strong p-6 sm:p-8 flex flex-col justify-between gap-6">
           <div className="flex flex-wrap items-start justify-between gap-6">
-            <div>
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            <div className="min-w-0">
+              <span className="text-xs font-extrabold uppercase tracking-[0.16em] text-violet-600 dark:text-sky-300">
                 Room Code
               </span>
               <div
                 data-testid="teacher-room-code"
-                className="font-mono text-5xl sm:text-6xl font-bold tracking-[0.14em] text-indigo-600 dark:text-indigo-400 tabular-nums mt-1"
+                className="font-mono text-5xl sm:text-6xl font-extrabold tracking-[0.14em] gaming-glow-text tabular-nums mt-1"
               >
                 {room.roomCode}
               </div>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 break-all">
-                Join Link: <span className="font-medium text-slate-900 dark:text-slate-200">{joinUrl}</span>
+              <p className="mt-2.5 text-sm font-medium text-slate-600 dark:text-indigo-200/80 break-all">
+                Join Link:{' '}
+                <span className="font-bold text-slate-900 dark:text-white">{joinUrl}</span>
               </p>
               {isPrivateDevHost && (
-                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                <p className="mt-1 text-xs font-bold text-amber-700 dark:text-amber-300">
                   Using the shared app URL so students avoid 403 errors. Publish the app for open public access.
                 </p>
               )}
             </div>
 
             <div className="text-left sm:text-right">
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-extrabold uppercase tracking-[0.16em] text-slate-500 dark:text-indigo-200/70">
                 Remaining Time
               </span>
               <div
-                className={`font-mono text-4xl sm:text-5xl font-bold tabular-nums mt-1 ${
+                className={`font-mono text-4xl sm:text-5xl font-extrabold tabular-nums mt-1 ${
                   room.gameStatus === 'active' && remainingMs <= 60_000
-                    ? 'text-rose-600 dark:text-rose-400'
+                    ? 'text-rose-500 dark:text-rose-300 gaming-timer-glow'
                     : room.gameStatus === 'active' && remainingMs <= 120_000
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-slate-900 dark:text-slate-100'
+                      ? 'text-amber-500 dark:text-amber-300'
+                      : 'text-slate-900 dark:text-white'
                 }`}
               >
                 {timerDisplay}
@@ -558,22 +561,22 @@ export function TeacherDashboardPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 pt-4 border-t border-indigo-200/70 dark:border-white/[0.10]">
             <button
               type="button"
               onClick={() => void copyText('code', room.roomCode)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="gaming-btn-secondary px-2.5 py-2 rounded-xl text-xs whitespace-nowrap"
             >
-              {copiedKey === 'code' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedKey === 'code' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedKey === 'code' ? 'Copied' : 'Copy Code'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => void copyText('link', joinUrl)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="gaming-btn-secondary px-2.5 py-2 rounded-xl text-xs whitespace-nowrap"
             >
-              {copiedKey === 'link' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Link2 className="w-3.5 h-3.5" />}
+              {copiedKey === 'link' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Link2 className="w-3.5 h-3.5" />}
               <span>{copiedKey === 'link' ? 'Copied' : 'Copy Link'}</span>
             </button>
 
@@ -581,7 +584,7 @@ export function TeacherDashboardPage({
               href={buildWhatsAppShareUrl(room.gameTitle, room.roomCode, joinUrl)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap"
+              className="gaming-btn-emerald px-2.5 py-2 rounded-xl text-xs whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>WhatsApp</span>
@@ -590,30 +593,33 @@ export function TeacherDashboardPage({
             <button
               type="button"
               onClick={() => void copyText('results', resultsUrl)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="gaming-btn-secondary px-2.5 py-2 rounded-xl text-xs whitespace-nowrap"
             >
-              {copiedKey === 'results' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Trophy className="w-3.5 h-3.5" />}
+              {copiedKey === 'results' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Trophy className="w-3.5 h-3.5" />}
               <span>{copiedKey === 'results' ? 'Copied' : 'Results Link'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => void copyText('teacher', teacherUrl)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="gaming-btn-secondary px-2.5 py-2 rounded-xl text-xs whitespace-nowrap"
             >
-              {copiedKey === 'teacher' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedKey === 'teacher' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedKey === 'teacher' ? 'Copied' : 'Teacher Link'}</span>
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col items-center justify-center gap-3 text-center">
-          <QrCodeCanvas value={joinUrl} size={168} />
+        {/* Pure white padded frame guarantees reliable camera scanning in dark mode */}
+        <div className="lg:col-span-4 gaming-card-strong p-6 flex flex-col items-center justify-center gap-3.5 text-center">
+          <div className="bg-white p-3 rounded-2xl shadow-[0_8px_28px_-8px_rgba(99,102,241,0.45)] ring-2 ring-indigo-300/40">
+            <QrCodeCanvas value={joinUrl} size={160} />
+          </div>
           <div>
-            <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+            <div className="font-display font-extrabold text-sm text-slate-900 dark:text-white">
               Scan to Join
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <div className="text-xs font-medium text-slate-600 dark:text-indigo-200/75 mt-0.5">
               Students scan with any phone or tablet camera
             </div>
           </div>
@@ -623,35 +629,37 @@ export function TeacherDashboardPage({
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Joined', value: room.totalJoined, note: `of ${room.maxParticipants} max` },
-          { label: 'Active Participants', value: room.activeCount, note: 'connected in room' },
-          { label: 'Completed', value: room.completedCount, note: 'finished puzzle' },
-          { label: 'Still Playing', value: room.playingCount, note: 'in progress' },
+          { label: 'Total Joined', value: room.totalJoined, note: `of ${room.maxParticipants} max`, tone: 'text-slate-900 dark:text-white' },
+          { label: 'Active Participants', value: room.activeCount, note: 'connected in room', tone: 'text-violet-600 dark:text-sky-300' },
+          { label: 'Completed', value: room.completedCount, note: 'finished puzzle', tone: 'text-emerald-600 dark:text-emerald-300' },
+          { label: 'Still Playing', value: room.playingCount, note: 'in progress', tone: 'text-amber-600 dark:text-amber-300' },
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
+            className="gaming-card gaming-card-hover p-5"
           >
-            <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
               {kpi.label}
             </div>
-            <div className="mt-1 font-mono text-3xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            <div className={`mt-1.5 font-mono text-3xl font-extrabold tabular-nums ${kpi.tone}`}>
               {kpi.value}
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">{kpi.note}</div>
+            <div className="text-xs font-medium text-slate-500 dark:text-indigo-200/65 mt-1">
+              {kpi.note}
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Automatic Final Leaderboard & Podium on Game End, or Live Monitor while waiting/active */}
+      {/* Automatic Final Leaderboard & Podium on Game End, or Live Monitor */}
       {room.gameStatus === 'ended' || room.gameStatus === 'closed' ? (
         <section className="space-y-4" data-testid="teacher-final-podium">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
                 Final Leaderboard
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+              <p className="text-sm font-medium text-slate-600 dark:text-indigo-200/75 mt-0.5">
                 Automatically ranked by completion status, valid progress, and fewest mistakes.
               </p>
             </div>
@@ -659,7 +667,7 @@ export function TeacherDashboardPage({
               <button
                 type="button"
                 onClick={() => handleExport('pdf')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>PDF Report</span>
@@ -667,7 +675,7 @@ export function TeacherDashboardPage({
               <button
                 type="button"
                 onClick={() => handleExport('xlsx')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>Excel (.xlsx)</span>
@@ -675,7 +683,7 @@ export function TeacherDashboardPage({
               <button
                 type="button"
                 onClick={() => handleExport('csv')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
               >
                 <FileDown className="w-3.5 h-3.5" />
                 <span>CSV</span>
@@ -685,113 +693,117 @@ export function TeacherDashboardPage({
           <PodiumView results={results} showHeroBackdrop={true} />
         </section>
       ) : (
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-              Live Participant Monitor
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Updates automatically as students join and submit entries.
-            </p>
+        <div className="gaming-card overflow-hidden">
+          <div className="px-6 py-4 border-b border-indigo-200/70 dark:border-white/[0.10] flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
+                Live Participant Monitor
+              </h2>
+              <p className="text-xs font-medium text-slate-500 dark:text-indigo-200/70 mt-0.5">
+                Updates automatically as students join and submit entries.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExport('pdf')}
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>PDF Report</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport('xlsx')}
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport('csv')}
+                className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>CSV</span>
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleExport('pdf')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>PDF Report</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport('xlsx')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Excel (.xlsx)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport('csv')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              <span>CSV</span>
-            </button>
-          </div>
-        </div>
 
-        {sortedTable.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="font-medium text-slate-700 dark:text-slate-300">
-              Waiting for students to join...
-            </p>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Share room code <span className="font-mono font-semibold">{room.roomCode}</span> or display the QR code above.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <th className="py-3 px-6">Student Name</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Completion Time</th>
-                  <th className="py-3 px-4 text-right">Accuracy</th>
-                  <th className="py-3 px-6 text-right">Score</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                {sortedTable.map((row) => (
-                  <tr
-                    key={row.participantId}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    <td className="py-3.5 px-6">
-                      <div className="font-medium text-slate-900 dark:text-slate-100">
-                        {row.studentName}
-                      </div>
-                      {row.className && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {row.className}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 font-medium">
-                      <span
-                        className={
-                          row.status === 'completed'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : row.status === 'playing'
-                              ? 'text-indigo-700 dark:text-indigo-400'
-                              : row.status === 'incomplete'
-                                ? 'text-amber-700 dark:text-amber-400'
-                                : 'text-slate-600 dark:text-slate-400'
-                        }
-                      >
-                        {capitalize(row.status)}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                      {formatDuration(row.completionTimeSec)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                      {row.accuracy}%
-                    </td>
-                    <td className="py-3.5 px-6 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                      {row.score}
-                    </td>
+          {sortedTable.length === 0 ? (
+            <div className="p-12 text-center">
+              <p className="font-display font-bold text-slate-800 dark:text-white">
+                Waiting for students to join...
+              </p>
+              <p className="text-sm font-medium text-slate-500 dark:text-indigo-200/70 mt-1">
+                Share room code{' '}
+                <span className="font-mono font-extrabold text-violet-600 dark:text-sky-300">
+                  {room.roomCode}
+                </span>{' '}
+                or display the QR code above.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-indigo-200/70 dark:border-white/[0.10] text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-indigo-200/70 bg-indigo-50/50 dark:bg-white/[0.03]">
+                    <th className="py-3.5 px-6">Student Name</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4 text-right">Completion Time</th>
+                    <th className="py-3.5 px-4 text-right">Accuracy</th>
+                    <th className="py-3.5 px-6 text-right">Score</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-indigo-100/80 dark:divide-white/[0.06] text-sm">
+                  {sortedTable.map((row) => (
+                    <tr
+                      key={row.participantId}
+                      className="hover:bg-indigo-50/70 dark:hover:bg-violet-500/[0.08] transition-colors"
+                    >
+                      <td className="py-3.5 px-6">
+                        <div className="font-bold text-slate-900 dark:text-white">
+                          {row.studentName}
+                        </div>
+                        {row.className && (
+                          <div className="text-xs font-medium text-slate-500 dark:text-indigo-200/65">
+                            {row.className}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 font-bold">
+                        <span
+                          className={
+                            row.status === 'completed'
+                              ? 'text-emerald-600 dark:text-emerald-300'
+                              : row.status === 'playing'
+                                ? 'text-violet-600 dark:text-sky-300'
+                                : row.status === 'incomplete'
+                                  ? 'text-amber-600 dark:text-amber-300'
+                                  : 'text-slate-600 dark:text-indigo-200/70'
+                          }
+                        >
+                          {capitalize(row.status)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-slate-700 dark:text-indigo-100">
+                        {formatDuration(row.completionTimeSec)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold tabular-nums text-slate-700 dark:text-indigo-100">
+                        {row.accuracy}%
+                      </td>
+                      <td className="py-3.5 px-6 text-right font-mono font-extrabold tabular-nums text-violet-700 dark:text-sky-300">
+                        {row.score}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
-    </div>
+    </MotionReveal>
   );
 }

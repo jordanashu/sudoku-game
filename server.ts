@@ -19,6 +19,8 @@ import {
   getTeacherRoomPayload,
   joinRoomAsStudent,
   listActiveRoomsForExpiryCheck,
+  restoreRoomByTeacher,
+  softDeleteRoomByTeacher,
   submitStudentBoardMove,
   updateRoomStatusByTeacher,
 } from './src/db/rooms.ts';
@@ -432,6 +434,33 @@ app.get('/api/teacher/history', requireAuth, async (req: AuthRequest, res) => {
     res.json({ rooms: history });
   } catch (error) {
     handleRouteError(res, error, 'Could not load teacher room history.');
+  }
+});
+
+app.delete('/api/teacher/history/:code', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const deleted = await softDeleteRoomByTeacher(code, req.user!.uid);
+    activeRoomDeadlines.delete(code);
+    res.json({ ok: true, ...deleted });
+  } catch (error) {
+    handleRouteError(res, error, 'Could not delete classroom game history.');
+  }
+});
+
+app.post('/api/teacher/history/:code/restore', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const restored = await restoreRoomByTeacher(code, req.user!.uid);
+    res.json({ ok: true, ...restored });
+  } catch (error) {
+    handleRouteError(res, error, 'Could not restore classroom game history.');
   }
 });
 

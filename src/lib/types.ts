@@ -100,6 +100,24 @@ export interface ResultsRoomPayload {
   incompleteCount: number;
 }
 
+export interface TeacherHistoryItem {
+  id: number;
+  roomCode: string;
+  gameTitle: string;
+  className: string;
+  difficulty: Difficulty;
+  gameStatus: GameStatus;
+  durationSeconds: number;
+  totalParticipants: number;
+  completedCount: number;
+  firstWinner: string | null;
+  secondWinner: string | null;
+  thirdWinner: string | null;
+  endedReason: EndedReason | null;
+  createdAt: string;
+  endedAt: string | null;
+}
+
 export type WsServerMessage =
   | {
       type: 'room:state';

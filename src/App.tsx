@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SudokuBackdrop } from './components/SudokuBackdrop.tsx';
 import { TopBar } from './components/TopBar.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
@@ -15,11 +16,12 @@ function getCurrentRoute(): string {
 
 export default function App() {
   const [route, setRoute] = useState<string>(getCurrentRoute);
+  // Default to the deep royal dark gaming theme unless the user explicitly switches to light
   const [dark, setDark] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('sudoku_theme') === 'dark';
+      return window.localStorage.getItem('sudoku_theme') !== 'light';
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -74,23 +76,29 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+    <div className="relative z-0 min-h-screen flex flex-col text-slate-900 dark:text-slate-50 transition-colors duration-300">
+      <SudokuBackdrop />
       <TopBar onNavigate={navigate} />
 
       <main className="flex-1">{content}</main>
 
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-3 text-sm text-slate-500 dark:text-slate-400">
+      <footer className="relative border-t border-indigo-200/70 dark:border-white/[0.10] bg-white/70 dark:bg-[#0b091e]/75 backdrop-blur-xl">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 flex flex-col gap-4 text-sm text-slate-600 dark:text-indigo-200/75">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <span>Sudoku Classroom Challenge · Built for Schools, Teachers &amp; Students</span>
-            <div className="flex items-center gap-4">
+            <span className="font-bold text-slate-900 dark:text-white">
+              Sudoku Classroom Challenge
+              <span className="font-medium text-slate-500 dark:text-indigo-200/60">
+                {' '}· Built for Schools, Teachers &amp; Students
+              </span>
+            </span>
+            <div className="flex flex-wrap items-center gap-4 sm:gap-5">
               <a
                 href="/join"
                 onClick={(e) => {
                   e.preventDefault();
                   navigate('/join');
                 }}
-                className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                className="font-bold text-slate-700 dark:text-indigo-100 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
               >
                 Join Game
               </a>
@@ -100,14 +108,24 @@ export default function App() {
                   e.preventDefault();
                   navigate('/create');
                 }}
-                className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                className="font-bold text-slate-700 dark:text-indigo-100 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
               >
                 Create Room
+              </a>
+              <a
+                href="/history"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/history');
+                }}
+                className="font-bold text-slate-700 dark:text-indigo-100 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
+              >
+                Teacher Hub
               </a>
               <ThemeToggle dark={dark} onToggle={() => setDark((d) => !d)} />
             </div>
           </div>
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-900 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="pt-3 border-t border-indigo-200/50 dark:border-white/[0.08] text-center text-xs font-bold tracking-wide text-slate-600 dark:text-indigo-200/80">
             Made by Ashu Singh
           </div>
         </div>

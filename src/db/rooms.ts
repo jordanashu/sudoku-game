@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from './index.ts';
 import { gameAttempts, gameResults, participants, rooms, users } from './schema.ts';
 import {
@@ -18,6 +18,7 @@ import type {
   PublicRoomSummary,
   ResultsRoomPayload,
   StudentRoomPayload,
+  TeacherHistoryItem,
   TeacherRoomPayload,
 } from '../lib/types.ts';
 
@@ -214,7 +215,7 @@ async function getRoomRowByCode(roomCode: string) {
   const [room] = await db
     .select()
     .from(rooms)
-    .where(eq(rooms.roomCode, roomCode))
+    .where(and(eq(rooms.roomCode, roomCode), isNull(rooms.deletedAt)))
     .limit(1);
   if (!room) {
     throw new HttpError(404, 'Room not found. Please verify the 6-digit code.');
@@ -472,7 +473,7 @@ export async function listActiveRoomsForExpiryCheck(): Promise<
     return await db
       .select({ roomCode: rooms.roomCode, endTime: rooms.endTime })
       .from(rooms)
-      .where(eq(rooms.gameStatus, 'active'));
+      .where(and(eq(rooms.gameStatus, 'active'), isNull(rooms.deletedAt)));
   } catch (error) {
     console.error('Failed to query active rooms:', error);
     return [];
@@ -1042,7 +1043,7 @@ export async function getResultsRoomPayload(roomCode: string): Promise<ResultsRo
   }
 }
 
-export async function getTeacherHistoryByUid(uid: string) {
+export async function getTeacherHistoryByUid(uid: string): Promise<TeacherHistoryItem[]> {
   try {
     const rows = await db
       .select({
@@ -1053,21 +1054,157 @@ export async function getTeacherHistoryByUid(uid: string) {
         difficulty: rooms.difficulty,
         gameStatus: rooms.gameStatus,
         durationSeconds: rooms.durationSeconds,
+        endedReason: rooms.endedReason,
+        winnerName: rooms.winnerName,
         createdAt: rooms.createdAt,
         endedAt: rooms.endedAt,
       })
       .from(rooms)
-      .where(eq(rooms.teacherUid, uid))
+      .where(and(eq(rooms.teacherUid, uid), isNull(rooms.deletedAt)))
       .orderBy(desc(rooms.createdAt))
-      .limit(30);
+      .limit(50);
 
-    return rows.map((r) => ({
-      ...r,
-      createdAt: r.createdAt.toISOString(),
-      endedAt: r.endedAt ? r.endedAt.toISOString() : null,
-    }));
+    if (rows.length === 0) return [];
+
+    const roomIds = rows.map((r) => r.id);
+    const participantRows = await db
+      .select({
+        roomId: participants.roomId,
+        status: participants.status,
+      })
+      .from(participants)
+      .where(inArray(participants.roomId, roomIds));
+
+    const resultRows = await db
+      .select({
+        roomId: gameResults.roomId,
+        rank: gameResults.rank,
+        studentName: participants.studentName,
+      })
+      .from(gameResults)
+      .innerJoin(participants, eq(participants.id, gameResults.participantId))
+      .where(inArray(gameResults.roomId, roomIds))
+      .orderBy(asc(gameResults.rank));
+
+    const countMap = new Map<number, { total: number; completed: number }>();
+    for (const p of participantRows) {
+      const cur = countMap.get(p.roomId) ?? { total: 0, completed: 0 };
+      cur.total++;
+      if (p.status === 'completed') cur.completed++;
+      countMap.set(p.roomId, cur);
+    }
+
+    const winnersMap = new Map<number, { first: string | null; second: string | null; third: string | null }>();
+    for (const wr of resultRows) {
+      const cur = winnersMap.get(wr.roomId) ?? { first: null, second: null, third: null };
+      if (wr.rank === 1) cur.first = wr.studentName;
+      else if (wr.rank === 2) cur.second = wr.studentName;
+      else if (wr.rank === 3) cur.third = wr.studentName;
+      winnersMap.set(wr.roomId, cur);
+    }
+
+    return rows.map((r) => {
+      const counts = countMap.get(r.id) ?? { total: 0, completed: 0 };
+      const winners = winnersMap.get(r.id) ?? { first: null, second: null, third: null };
+      return {
+        id: r.id,
+        roomCode: r.roomCode,
+        gameTitle: r.gameTitle,
+        className: r.className,
+        difficulty: r.difficulty as Difficulty,
+        gameStatus: r.gameStatus as GameStatus,
+        durationSeconds: r.durationSeconds,
+        totalParticipants: counts.total,
+        completedCount: counts.completed,
+        firstWinner: winners.first ?? r.winnerName ?? null,
+        secondWinner: winners.second,
+        thirdWinner: winners.third,
+        endedReason: (r.endedReason as EndedReason | null) ?? null,
+        createdAt: r.createdAt.toISOString(),
+        endedAt: r.endedAt ? r.endedAt.toISOString() : null,
+      };
+    });
   } catch (error) {
     console.error('Database getTeacherHistoryByUid failed:', error);
     throw new Error('Failed to load room history.', { cause: error });
+  }
+}
+
+export async function softDeleteRoomByTeacher(
+  roomCode: string,
+  teacherUid: string,
+): Promise<{ roomCode: string; deletedAt: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [room] = await tx
+        .select({
+          id: rooms.id,
+          roomCode: rooms.roomCode,
+          teacherUid: rooms.teacherUid,
+          deletedAt: rooms.deletedAt,
+        })
+        .from(rooms)
+        .where(and(eq(rooms.roomCode, roomCode), isNull(rooms.deletedAt)))
+        .for('update')
+        .limit(1);
+
+      if (!room) {
+        throw new HttpError(404, 'Room history record not found.');
+      }
+
+      if (!room.teacherUid || room.teacherUid !== teacherUid) {
+        throw new HttpError(403, 'You are not authorized to delete this classroom game history.');
+      }
+
+      const now = new Date();
+      await tx
+        .update(rooms)
+        .set({ deletedAt: now })
+        .where(and(eq(rooms.id, room.id), eq(rooms.teacherUid, teacherUid)));
+
+      return { roomCode: room.roomCode, deletedAt: now.toISOString() };
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database softDeleteRoomByTeacher failed:', error);
+    throw new Error('Failed to delete classroom game history.', { cause: error });
+  }
+}
+
+export async function restoreRoomByTeacher(
+  roomCode: string,
+  teacherUid: string,
+): Promise<{ roomCode: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      const [room] = await tx
+        .select({
+          id: rooms.id,
+          roomCode: rooms.roomCode,
+          teacherUid: rooms.teacherUid,
+        })
+        .from(rooms)
+        .where(eq(rooms.roomCode, roomCode))
+        .for('update')
+        .limit(1);
+
+      if (!room) {
+        throw new HttpError(404, 'Room record not found.');
+      }
+      if (!room.teacherUid || room.teacherUid !== teacherUid) {
+        throw new HttpError(403, 'You are not authorized to restore this room.');
+      }
+
+      await tx
+        .update(rooms)
+        .set({ deletedAt: null })
+        .where(and(eq(rooms.id, room.id), eq(rooms.teacherUid, teacherUid)));
+
+      return { roomCode: room.roomCode };
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database restoreRoomByTeacher failed:', error);
+    throw new Error('Failed to restore classroom game history.', { cause: error });
   }
 }

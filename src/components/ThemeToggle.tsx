@@ -11,9 +11,9 @@ export function ThemeToggle({ dark, onToggle }: ThemeToggleProps) {
       type="button"
       onClick={onToggle}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+      className="gaming-btn-secondary px-3 py-1.5 rounded-xl text-xs whitespace-nowrap shrink-0"
     >
-      {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+      {dark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
       <span>{dark ? 'Light Mode' : 'Dark Mode'}</span>
     </button>
   );

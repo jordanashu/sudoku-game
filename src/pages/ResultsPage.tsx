@@ -6,8 +6,9 @@ import {
   FileDown,
   FileSpreadsheet,
   FileText,
-  Loader2,
+  Trophy,
 } from 'lucide-react';
+import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
 import { PodiumView } from '../components/PodiumView.tsx';
 import { capitalize, formatDuration, resolveShareableOrigin } from '../lib/format.ts';
 import {
@@ -65,28 +66,33 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
 
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4">
+        <div className="gaming-loader-ring" aria-hidden="true" />
+        <p className="text-sm font-bold text-slate-600 dark:text-indigo-200/80">
+          Loading final podium...
+        </p>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-          Results Unavailable
-        </h1>
-        <p className="text-sm text-rose-600 dark:text-rose-400">
-          {error || 'No results found for this room.'}
-        </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('/')}
-          className="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
-        >
-          Return Home
-        </button>
+      <div className="max-w-lg mx-auto px-4 py-16">
+        <div className="gaming-card-strong p-8 text-center space-y-4">
+          <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-white">
+            Results Unavailable
+          </h1>
+          <p className="text-sm font-bold text-rose-600 dark:text-rose-300">
+            {error || 'No results found for this room.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            className="gaming-btn-primary px-5 py-2.5 rounded-xl text-sm"
+          >
+            Return Home
+          </button>
+        </div>
       </div>
     );
   }
@@ -94,37 +100,40 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
   const { room, results, totalParticipants, completedCount, incompleteCount } = data;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+    <MotionReveal className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+      <WinnerCelebration active={room.endedReason === 'first_completion' && Boolean(room.winnerName)} />
+
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-5">
         <div>
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+            className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 dark:text-indigo-200/80 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Home</span>
           </button>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
-            <span>Room {room.roomCode}</span>
+          <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-bold text-violet-600 dark:text-sky-300">
+            <span className="font-mono">Room {room.roomCode}</span>
             {room.className && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true">•</span>
                 <span>{room.className}</span>
               </>
             )}
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">•</span>
             <span>{capitalize(room.difficulty)}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">•</span>
             <span>{formatDuration(room.durationSeconds)}</span>
           </div>
-          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-slate-100">
+          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white">
             {room.gameTitle}
           </h1>
           {room.endedReason === 'first_completion' && room.winnerName && (
-            <p className="mt-2 text-sm text-amber-700 dark:text-amber-300 font-medium">
-              Ended automatically when {room.winnerName} completed the puzzle first.
+            <p className="mt-2 inline-flex items-center gap-2 text-sm font-bold text-amber-700 dark:text-amber-300">
+              <Trophy className="w-4 h-4 shrink-0" />
+              <span>Ended automatically when {room.winnerName} completed the puzzle first.</span>
             </p>
           )}
         </div>
@@ -133,15 +142,15 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
           <button
             type="button"
             onClick={() => void handleCopyShareLink()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary px-4 py-2 rounded-xl text-sm whitespace-nowrap"
           >
-            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? 'Link Copied' : 'Share Results Link'}</span>
           </button>
           <button
             type="button"
             onClick={() => downloadPdfReport(room, results)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
           >
             <FileText className="w-3.5 h-3.5" />
             <span>PDF</span>
@@ -149,7 +158,7 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
           <button
             type="button"
             onClick={() => downloadExcelReport(room, results)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>Excel</span>
@@ -157,7 +166,7 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
           <button
             type="button"
             onClick={() => downloadCsvReport(room, results)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            className="gaming-btn-secondary px-3.5 py-2 rounded-xl text-xs whitespace-nowrap"
           >
             <FileDown className="w-3.5 h-3.5" />
             <span>CSV</span>
@@ -167,27 +176,33 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
 
       {/* Summary Statistics */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <div className="text-sm text-slate-500 dark:text-slate-400">Total Participants</div>
-          <div className="mt-1 font-mono text-3xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+        <div className="gaming-card p-5 gaming-card-hover">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+            Total Participants
+          </div>
+          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
             {totalParticipants}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <div className="text-sm text-slate-500 dark:text-slate-400">Completed Games</div>
-          <div className="mt-1 font-mono text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+        <div className="gaming-card p-5 gaming-card-hover">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+            Completed Games
+          </div>
+          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-300">
             {completedCount}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <div className="text-sm text-slate-500 dark:text-slate-400">Incomplete</div>
-          <div className="mt-1 font-mono text-3xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+        <div className="gaming-card p-5 gaming-card-hover">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+            Incomplete
+          </div>
+          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-300">
             {incompleteCount}
           </div>
         </div>
       </div>
 
       <PodiumView results={results} />
-    </div>
+    </MotionReveal>
   );
 }

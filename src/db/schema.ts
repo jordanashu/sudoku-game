@@ -43,12 +43,14 @@ export const rooms = pgTable(
     endedAt: timestamp('ended_at'),
     endedReason: text('ended_reason'), // first_completion | time_expired | teacher_ended | teacher_closed
     winnerName: text('winner_name'),
+    deletedAt: timestamp('deleted_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [
     uniqueIndex('rooms_room_code_idx').on(table.roomCode),
     index('rooms_teacher_uid_idx').on(table.teacherUid),
     index('rooms_game_status_idx').on(table.gameStatus),
+    index('rooms_deleted_at_idx').on(table.deletedAt),
   ],
 );
 
