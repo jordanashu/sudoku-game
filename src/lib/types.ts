@@ -1,4 +1,9 @@
 import type { Difficulty } from './sudoku.ts';
+import type {
+  ActivityEventRecord,
+  ActivityReviewStatus,
+  ParticipantActivitySummary,
+} from './activity.ts';
 
 export type GameStatus = 'waiting' | 'active' | 'paused' | 'ended' | 'closed';
 export type ParticipantStatus = 'waiting' | 'playing' | 'completed' | 'incomplete';
@@ -17,6 +22,14 @@ export interface PublicRoomSummary {
   allowLateJoin: boolean;
   leaderboardVisible: boolean;
   allowPause: boolean;
+  disableRightClick: boolean;
+  disableCopyPaste: boolean;
+  monitorRightClick: boolean;
+  monitorTabSwitch: boolean;
+  monitorWindowFocus: boolean;
+  monitorWindowResize: boolean;
+  fullscreenMode: boolean;
+  realtimeAlerts: boolean;
   gameStatus: GameStatus;
   startTime: string | null;
   endTime: string | null;
@@ -69,6 +82,7 @@ export interface TeacherRoomPayload {
   puzzle: number[];
   participants: LiveParticipantRow[];
   results: LeaderboardEntry[];
+  activitySummaries: ParticipantActivitySummary[];
 }
 
 export interface StudentRoomPayload {
@@ -145,6 +159,23 @@ export type WsServerMessage =
       type: 'room:ended';
       room: PublicRoomSummary;
       results: LeaderboardEntry[];
+    }
+  | {
+      type: 'activity:logged';
+      event: ActivityEventRecord;
+      summary: ParticipantActivitySummary;
+    }
+  | {
+      type: 'activity:review_updated';
+      participantId: number;
+      reviewStatus: ActivityReviewStatus;
+      summary: ParticipantActivitySummary;
+    }
+  | {
+      type: 'fullscreen:updated';
+      participantId: number;
+      inFullscreen: boolean;
+      summary: ParticipantActivitySummary;
     }
   | {
       type: 'error';

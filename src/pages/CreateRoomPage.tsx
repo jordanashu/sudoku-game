@@ -30,6 +30,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
   const [allowLateJoin, setAllowLateJoin] = useState(true);
   const [leaderboardVisible, setLeaderboardVisible] = useState(true);
   const [allowPause, setAllowPause] = useState(true);
+  const [disableRightClick, setDisableRightClick] = useState(true);
+  const [disableCopyPaste, setDisableCopyPaste] = useState(true);
+  const [monitorRightClick, setMonitorRightClick] = useState(true);
+  const [monitorTabSwitch, setMonitorTabSwitch] = useState(true);
+  const [monitorWindowFocus, setMonitorWindowFocus] = useState(true);
+  const [monitorWindowResize, setMonitorWindowResize] = useState(true);
+  const [fullscreenMode, setFullscreenMode] = useState(true);
+  const [realtimeAlerts, setRealtimeAlerts] = useState(true);
   const [startImmediately, setStartImmediately] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -77,6 +85,14 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
           allowLateJoin,
           leaderboardVisible,
           allowPause,
+          disableRightClick,
+          disableCopyPaste,
+          monitorRightClick,
+          monitorTabSwitch,
+          monitorWindowFocus,
+          monitorWindowResize,
+          fullscreenMode,
+          realtimeAlerts,
           startImmediately,
         }),
       });
@@ -363,6 +379,173 @@ export function CreateRoomPage({ onNavigate }: CreateRoomPageProps) {
               </span>
             </label>
           ))}
+        </div>
+
+        {/* Basic Anti-Cheating Controls */}
+        <div className="pt-6 border-t border-indigo-200/70 dark:border-white/[0.10] space-y-3">
+          <div>
+            <span className="block text-sm font-bold text-slate-800 dark:text-indigo-100">
+              Basic Anti-Cheating Controls
+            </span>
+            <p className="text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-0.5">
+              Applied automatically only inside the student Sudoku game interface.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[
+              {
+                id: 'toggle-disable-right-click',
+                checked: disableRightClick,
+                onChange: setDisableRightClick,
+                title: 'Disable Right-Click',
+                desc: 'Prevents students from opening the context menu while playing.',
+              },
+              {
+                id: 'toggle-disable-copy-paste',
+                checked: disableCopyPaste,
+                onChange: setDisableCopyPaste,
+                title: 'Disable Copy & Paste',
+                desc: 'Disables copying and pasting text within the Sudoku game interface.',
+              },
+            ].map((opt) => (
+              <div
+                key={opt.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-indigo-200/60 dark:border-white/[0.08] bg-indigo-50/40 dark:bg-white/[0.03] p-3.5 hover:border-violet-400/50 transition-colors"
+              >
+                <div className="min-w-0">
+                  <label
+                    htmlFor={opt.id}
+                    className="block text-sm font-bold text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {opt.title}
+                  </label>
+                  <span className="block text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-0.5">
+                    {opt.desc}
+                  </span>
+                </div>
+                <button
+                  id={opt.id}
+                  type="button"
+                  role="switch"
+                  aria-checked={opt.checked}
+                  aria-label={opt.title}
+                  data-testid={opt.id}
+                  onClick={() => opt.onChange(!opt.checked)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+                    opt.checked
+                      ? 'border-transparent bg-gradient-to-r from-violet-600 to-sky-500'
+                      : 'border-slate-300 dark:border-white/[0.18] bg-slate-200 dark:bg-white/[0.10]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${
+                      opt.checked ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Optional Anti-Cheating Monitoring Settings */}
+        <div className="pt-6 border-t border-indigo-200/70 dark:border-white/[0.10] space-y-3">
+          <div>
+            <span className="block text-sm font-bold text-slate-800 dark:text-indigo-100">
+              Anti-Cheating Monitoring Settings (Optional)
+            </span>
+            <p className="text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-0.5">
+              Events appear on the teacher dashboard for review only — no screenshots, keystrokes, or browsing history are captured.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[
+              {
+                id: 'toggle-monitor-right-click',
+                checked: monitorRightClick,
+                onChange: setMonitorRightClick,
+                title: 'Right-click monitoring',
+                desc: 'Logs right-click attempts inside the Sudoku game interface with timestamps.',
+              },
+              {
+                id: 'toggle-monitor-tab-switch',
+                checked: monitorTabSwitch,
+                onChange: setMonitorTabSwitch,
+                title: 'Tab-switch monitoring',
+                desc: 'Detects when a student switches tabs or minimizes the browser and tracks duration.',
+              },
+              {
+                id: 'toggle-monitor-window-focus',
+                checked: monitorWindowFocus,
+                onChange: setMonitorWindowFocus,
+                title: 'Window-focus monitoring',
+                desc: 'Logs when the game window loses focus (e.g., switching to another app).',
+              },
+              {
+                id: 'toggle-monitor-window-resize',
+                checked: monitorWindowResize,
+                onChange: setMonitorWindowResize,
+                title: 'Window-resize monitoring',
+                desc: 'Flags significant resizing such as split-screen; ignores minor adjustments.',
+              },
+              {
+                id: 'toggle-fullscreen-mode',
+                checked: fullscreenMode,
+                onChange: setFullscreenMode,
+                title: 'Fullscreen mode',
+                desc: 'Prompts students to play fullscreen and logs exits during active gameplay.',
+              },
+              {
+                id: 'toggle-realtime-alerts',
+                checked: realtimeAlerts,
+                onChange: setRealtimeAlerts,
+                title: 'Real-time teacher alerts',
+                desc: 'Shows live toast notifications when monitoring events occur in this room.',
+              },
+            ].map((opt) => (
+              <div
+                key={opt.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-indigo-200/60 dark:border-white/[0.08] bg-indigo-50/40 dark:bg-white/[0.03] p-3.5 hover:border-violet-400/50 transition-colors"
+              >
+                <div className="min-w-0">
+                  <label
+                    htmlFor={opt.id}
+                    className="block text-sm font-bold text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {opt.title}
+                  </label>
+                  <span className="block text-xs font-medium text-slate-600 dark:text-indigo-200/70 mt-0.5">
+                    {opt.desc}
+                  </span>
+                </div>
+                <button
+                  id={opt.id}
+                  type="button"
+                  role="switch"
+                  aria-checked={opt.checked}
+                  aria-label={opt.title}
+                  data-testid={opt.id}
+                  onClick={() => opt.onChange(!opt.checked)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+                    opt.checked
+                      ? 'border-transparent bg-gradient-to-r from-violet-600 to-sky-500'
+                      : 'border-slate-300 dark:border-white/[0.18] bg-slate-200 dark:bg-white/[0.10]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${
+                      opt.checked ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] font-medium text-slate-500 dark:text-indigo-200/65 leading-relaxed rounded-xl border border-indigo-200/50 dark:border-white/[0.08] bg-white/40 dark:bg-white/[0.02] px-3.5 py-2.5">
+            Note: Browsers cannot detect external apps or AI tools (such as Google Lens, Gemini, or ChatGPT) running outside the tab. These controls record visibility, focus, resize, and fullscreen changes as review indicators. For stricter lock-down, schools may use managed device or kiosk policies separately.
+          </p>
         </div>
 
         <div className="pt-2 flex flex-wrap items-center justify-end gap-3">

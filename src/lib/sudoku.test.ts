@@ -5,9 +5,12 @@ import {
   evaluateBoard,
   findConflicts,
   generateSudoku,
+  generateUniquePuzzleVariant,
+  getPuzzleSignature,
   isValidSolvedBoard,
   rankParticipants,
   sanitizeBoardAgainstPuzzle,
+  transformSudokuPair,
   type RankableAttempt,
 } from './sudoku';
 
@@ -147,3 +150,59 @@ test('rankParticipants orders completions by time then mistakes, above incomplet
     ],
   );
 });
+
+test('transformSudokuPair preserves validity, unique solution, and exact clue count', () => {
+  const rng = seededRng(12345);
+  const base = generateSudoku('medium', rng);
+
+  for (let i = 0; i < 10; i++) {
+    const transformed = transformSudokuPair(base.puzzle, base.solution, rng);
+    assert.equal(transformed.puzzle.length, 81);
+    assert.equal(transformed.solution.length, 81);
+    assert.equal(isValidSolvedBoard(transformed.solution), true);
+    assert.equal(countSolutions(transformed.puzzle, 2), 1);
+
+    const clues = transformed.puzzle.filter((v) => v !== 0).length;
+    assert.equal(clues, base.cluesCount);
+    for (let cell = 0; cell < 81; cell++) {
+      if (transformed.puzzle[cell] !== 0) {
+        assert.equal(transformed.puzzle[cell], transformed.solution[cell]);
+      }
+    }
+  }
+});
+
+test('generateUniquePuzzleVariant produces 100 unique puzzles quickly at the same difficulty', () => {
+  const rng = seededRng(999);
+  const base = generateSudoku('hard', rng);
+  const seen = new Set<string>([getPuzzleSignature(base.puzzle)]);
+
+  const start = Date.now();
+  const variants = [];
+  for (let i = 0; i < 100; i++) {
+    const variant = generateUniquePuzzleVariant(
+      base.puzzle,
+      base.solution,
+      seen,
+      'hard',
+      rng,
+    );
+    const sig = getPuzzleSignature(variant.puzzle);
+    assert.equal(seen.has(sig), false, `Duplicate puzzle detected at participant ${i}`);
+    seen.add(sig);
+    assert.equal(variant.difficulty, 'hard');
+    assert.equal(variant.cluesCount, base.cluesCount);
+    assert.equal(variant.editableCount, base.editableCount);
+    assert.equal(isValidSolvedBoard(variant.solution), true);
+    variants.push(variant);
+  }
+  const elapsedMs = Date.now() - start;
+  assert.ok(elapsedMs < 2000, `Expected 100 variants in < 2s, took ${elapsedMs}ms`);
+
+  // Verify independent validation: solving puzzle A does not solve puzzle B
+  const evalAonA = evaluateBoard(variants[0].puzzle, variants[0].solution, variants[0].solution, 0);
+  const evalAonB = evaluateBoard(variants[1].puzzle, variants[1].solution, variants[0].solution, 0);
+  assert.equal(evalAonA.isComplete, true);
+  assert.equal(evalAonB.isComplete, false);
+});
+

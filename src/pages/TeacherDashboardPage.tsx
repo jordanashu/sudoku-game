@@ -13,9 +13,12 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
+import { ActivityAlertToast, type ActivityAlertItem } from '../components/ActivityAlertToast.tsx';
+import { AntiCheatMonitor } from '../components/AntiCheatMonitor.tsx';
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
 import { PodiumView } from '../components/PodiumView.tsx';
 import { QrCodeCanvas } from '../components/QrCodeCanvas.tsx';
+import { summarizeParticipantActivity, type ParticipantActivitySummary } from '../lib/activity.ts';
 import {
   buildShortJoinUrl,
   buildWhatsAppShareUrl,
@@ -65,6 +68,11 @@ export function TeacherDashboardPage({
   const [error, setError] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState<'end' | 'close' | null>(null);
+  const [activitySummaries, setActivitySummaries] = useState<ParticipantActivitySummary[]>([]);
+  const [selectedActivityParticipantId, setSelectedActivityParticipantId] = useState<number | null>(
+    null,
+  );
+  const [activityAlerts, setActivityAlerts] = useState<ActivityAlertItem[]>([]);
 
   const loadDashboard = useCallback(
     async (activeToken: string) => {
@@ -90,6 +98,7 @@ export function TeacherDashboardPage({
         setRoom(payload.room);
         setParticipants(payload.participants);
         setResults(payload.results);
+        setActivitySummaries(payload.activitySummaries ?? []);
       } catch {
         setError('Network error while loading dashboard.');
       } finally {
@@ -130,7 +139,61 @@ export function TeacherDashboardPage({
           next[idx] = msg.participant;
           return next;
         });
+        setActivitySummaries((prev) => {
+          if (prev.some((s) => s.participantId === msg.participant.participantId)) {
+            return prev.map((s) =>
+              s.participantId === msg.participant.participantId
+                ? { ...s, participantStatus: msg.participant.status }
+                : s,
+            );
+          }
+          return [
+            ...prev,
+            summarizeParticipantActivity(
+              {
+                participantId: msg.participant.participantId,
+                studentName: msg.participant.studentName,
+                className: msg.participant.className,
+                status: msg.participant.status,
+              },
+              [],
+              roomCode,
+              room?.gameStatus ?? 'waiting',
+            ),
+          ];
+        });
         setRoom((prev) => (prev ? { ...prev, ...msg.counts } : prev));
+      } else if (msg.type === 'activity:logged') {
+        setActivitySummaries((prev) => {
+          const idx = prev.findIndex((s) => s.participantId === msg.summary.participantId);
+          if (idx === -1) return [...prev, msg.summary];
+          const next = prev.slice();
+          next[idx] = msg.summary;
+          return next;
+        });
+        if (room?.realtimeAlerts && msg.event.durationMs === null) {
+          const alertId = `${msg.event.id}-${Date.now()}`;
+          setActivityAlerts((prev) => [{ id: alertId, event: msg.event }, ...prev].slice(0, 5));
+          window.setTimeout(() => {
+            setActivityAlerts((prev) => prev.filter((a) => a.id !== alertId));
+          }, 7000);
+        }
+      } else if (msg.type === 'activity:review_updated') {
+        setActivitySummaries((prev) => {
+          const idx = prev.findIndex((s) => s.participantId === msg.summary.participantId);
+          if (idx === -1) return [...prev, msg.summary];
+          const next = prev.slice();
+          next[idx] = msg.summary;
+          return next;
+        });
+      } else if (msg.type === 'fullscreen:updated') {
+        setActivitySummaries((prev) => {
+          const idx = prev.findIndex((s) => s.participantId === msg.summary.participantId);
+          if (idx === -1) return [...prev, msg.summary];
+          const next = prev.slice();
+          next[idx] = msg.summary;
+          return next;
+        });
       } else if (msg.type === 'leaderboard:updated') {
         setResults(msg.leaderboard);
       } else if (msg.type === 'room:ended') {
@@ -240,8 +303,8 @@ export function TeacherDashboardPage({
             accuracy: p.accuracy,
             score: p.score,
           }));
-    if (kind === 'pdf') downloadPdfReport(room, rows);
-    else if (kind === 'xlsx') downloadExcelReport(room, rows);
+    if (kind === 'pdf') downloadPdfReport(room, rows, activitySummaries);
+    else if (kind === 'xlsx') downloadExcelReport(room, rows, activitySummaries);
     else downloadCsvReport(room, rows);
   }
 
@@ -700,7 +763,7 @@ export function TeacherDashboardPage({
                 Live Participant Monitor
               </h2>
               <p className="text-xs font-medium text-slate-500 dark:text-indigo-200/70 mt-0.5">
-                Updates automatically as students join and submit entries.
+                Each student receives a unique randomized puzzle at the same difficulty. Updates live as moves are submitted.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -804,6 +867,30 @@ export function TeacherDashboardPage({
           )}
         </div>
       )}
+
+      {/* Dedicated Anti-Cheating Monitoring Dashboard */}
+      <AntiCheatMonitor
+        room={room}
+        summaries={activitySummaries}
+        teacherToken={token}
+        selectedParticipantId={selectedActivityParticipantId}
+        onSelectParticipantId={setSelectedActivityParticipantId}
+        onReviewUpdated={(updated) => {
+          setActivitySummaries((prev) => {
+            const idx = prev.findIndex((s) => s.participantId === updated.participantId);
+            if (idx === -1) return [...prev, updated];
+            const next = prev.slice();
+            next[idx] = updated;
+            return next;
+          });
+        }}
+      />
+
+      <ActivityAlertToast
+        alerts={room.realtimeAlerts ? activityAlerts : []}
+        onDismiss={(id) => setActivityAlerts((prev) => prev.filter((a) => a.id !== id))}
+        onInspectStudent={(participantId) => setSelectedActivityParticipantId(participantId)}
+      />
     </MotionReveal>
   );
 }

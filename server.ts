@@ -15,16 +15,22 @@ import {
   getPublicRoomInfo,
   getResultsRoomPayload,
   getStudentRoomPayload,
+  getTeacherActivitySummaries,
   getTeacherHistoryByUid,
   getTeacherRoomPayload,
   joinRoomAsStudent,
   listActiveRoomsForExpiryCheck,
+  logStudentActivityEvent,
   restoreRoomByTeacher,
   softDeleteRoomByTeacher,
   submitStudentBoardMove,
+  updateParticipantActivityReview,
   updateRoomStatusByTeacher,
+  updateStudentActivityDuration,
+  updateStudentFullscreenState,
 } from './src/db/rooms.ts';
 import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { ACTIVITY_TYPES } from './src/lib/activity.ts';
 import { isValidRoomCode } from './src/lib/format.ts';
 import type { WsServerMessage } from './src/lib/types.ts';
 
@@ -148,6 +154,14 @@ const createRoomSchema = z.object({
   allowLateJoin: z.boolean().default(true),
   leaderboardVisible: z.boolean().default(true),
   allowPause: z.boolean().default(true),
+  disableRightClick: z.boolean().default(true),
+  disableCopyPaste: z.boolean().default(true),
+  monitorRightClick: z.boolean().default(true),
+  monitorTabSwitch: z.boolean().default(true),
+  monitorWindowFocus: z.boolean().default(true),
+  monitorWindowResize: z.boolean().default(true),
+  fullscreenMode: z.boolean().default(true),
+  realtimeAlerts: z.boolean().default(true),
   startImmediately: z.boolean().default(false),
 });
 
@@ -164,6 +178,16 @@ const moveSchema = z.object({
   cellIndex: z.number().int().min(0).max(80).nullable().optional(),
   value: z.number().int().min(0).max(9).nullable().optional(),
   resetAll: z.boolean().optional().default(false),
+});
+
+const activityLogSchema = z.object({
+  eventType: z.enum(ACTIVITY_TYPES),
+  durationMs: z.number().finite().min(0).max(7_200_000).nullable().optional(),
+  details: z.string().max(120).optional().default(''),
+});
+
+const activityReviewSchema = z.object({
+  reviewStatus: z.enum(['auto', 'normal', 'review', 'cleared']),
 });
 
 function readBearer(req: Request): string {
@@ -212,6 +236,14 @@ app.post(
         allowLateJoin: data.allowLateJoin,
         leaderboardVisible: data.leaderboardVisible,
         allowPause: data.allowPause,
+        disableRightClick: data.disableRightClick,
+        disableCopyPaste: data.disableCopyPaste,
+        monitorRightClick: data.monitorRightClick,
+        monitorTabSwitch: data.monitorTabSwitch,
+        monitorWindowFocus: data.monitorWindowFocus,
+        monitorWindowResize: data.monitorWindowResize,
+        fullscreenMode: data.fullscreenMode,
+        realtimeAlerts: data.realtimeAlerts,
         startImmediately: data.startImmediately,
       });
       trackActiveRoom(created.room.roomCode, created.room.gameStatus, created.room.endTime);
@@ -425,6 +457,173 @@ app.get('/api/rooms/:code/results', async (req, res) => {
     res.json(payload);
   } catch (error) {
     handleRouteError(res, error, 'Could not load final results.');
+  }
+});
+
+// Anti-cheating monitoring: student activity ingestion (rate-limited, teacher-only broadcast)
+app.post(
+  '/api/rooms/:code/activity',
+  rateLimit('activity_log', 60, 60_000),
+  async (req, res) => {
+    try {
+      const code = req.params.code.trim();
+      if (!isValidRoomCode(code)) {
+        throw new HttpError(400, 'Room code must be 6 digits.');
+      }
+      const token = readBearer(req);
+      const data = activityLogSchema.parse(req.body);
+      const result = await logStudentActivityEvent(
+        code,
+        token,
+        data.eventType,
+        data.durationMs ?? null,
+        data.details,
+      );
+
+      if (result.recorded && result.event && result.summary) {
+        broadcastToRoom(
+          code,
+          {
+            type: 'activity:logged',
+            event: result.event,
+            summary: result.summary,
+          },
+          ['teacher'],
+        );
+      }
+
+      res.status(result.recorded ? 201 : 200).json({
+        recorded: result.recorded,
+        eventId: result.event?.id ?? null,
+      });
+    } catch (error) {
+      handleRouteError(res, error, 'Could not record activity event.');
+    }
+  },
+);
+
+const activityDurationSchema = z.object({
+  durationMs: z.number().finite().min(0).max(7_200_000),
+});
+
+app.patch(
+  '/api/rooms/:code/activity/:eventId/duration',
+  rateLimit('activity_duration', 60, 60_000),
+  async (req, res) => {
+    try {
+      const code = req.params.code.trim();
+      if (!isValidRoomCode(code)) {
+        throw new HttpError(400, 'Room code must be 6 digits.');
+      }
+      const eventId = Number(req.params.eventId);
+      if (!Number.isInteger(eventId) || eventId <= 0) {
+        throw new HttpError(400, 'Invalid event ID.');
+      }
+      const token = readBearer(req);
+      const { durationMs } = activityDurationSchema.parse(req.body);
+      const result = await updateStudentActivityDuration(code, token, eventId, durationMs);
+      if (result.updated && result.event && result.summary) {
+        broadcastToRoom(
+          code,
+          {
+            type: 'activity:logged',
+            event: result.event,
+            summary: result.summary,
+          },
+          ['teacher'],
+        );
+      }
+      res.json({ updated: result.updated });
+    } catch (error) {
+      handleRouteError(res, error, 'Could not update activity duration.');
+    }
+  },
+);
+
+const fullscreenStateSchema = z.object({
+  inFullscreen: z.boolean(),
+});
+
+app.patch(
+  '/api/rooms/:code/fullscreen',
+  rateLimit('fullscreen_state', 60, 60_000),
+  async (req, res) => {
+    try {
+      const code = req.params.code.trim();
+      if (!isValidRoomCode(code)) {
+        throw new HttpError(400, 'Room code must be 6 digits.');
+      }
+      const token = readBearer(req);
+      const { inFullscreen } = fullscreenStateSchema.parse(req.body);
+      const result = await updateStudentFullscreenState(code, token, inFullscreen);
+      if (result.updated && result.summary) {
+        broadcastToRoom(
+          code,
+          {
+            type: 'fullscreen:updated',
+            participantId: result.participantId,
+            inFullscreen,
+            summary: result.summary,
+          },
+          ['teacher'],
+        );
+      }
+      res.json({ ok: true, inFullscreen });
+    } catch (error) {
+      handleRouteError(res, error, 'Could not update fullscreen status.');
+    }
+  },
+);
+
+// Anti-cheating monitoring: authorized teacher report retrieval
+app.get('/api/rooms/:code/activity', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const teacherToken = readBearer(req);
+    const payload = await getTeacherActivitySummaries(code, teacherToken);
+    res.json(payload);
+  } catch (error) {
+    handleRouteError(res, error, 'Could not load activity monitoring report.');
+  }
+});
+
+// Anti-cheating monitoring: authorized teacher review status update
+app.patch('/api/rooms/:code/activity/:participantId/review', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!isValidRoomCode(code)) {
+      throw new HttpError(400, 'Room code must be 6 digits.');
+    }
+    const participantId = Number(req.params.participantId);
+    if (!Number.isInteger(participantId) || participantId <= 0) {
+      throw new HttpError(400, 'Invalid participant ID.');
+    }
+    const teacherToken = readBearer(req);
+    const { reviewStatus } = activityReviewSchema.parse(req.body);
+    const summary = await updateParticipantActivityReview(
+      code,
+      teacherToken,
+      participantId,
+      reviewStatus,
+    );
+
+    broadcastToRoom(
+      code,
+      {
+        type: 'activity:review_updated',
+        participantId,
+        reviewStatus,
+        summary,
+      },
+      ['teacher'],
+    );
+
+    res.json({ summary });
+  } catch (error) {
+    handleRouteError(res, error, 'Could not update teacher review status.');
   }
 });
 

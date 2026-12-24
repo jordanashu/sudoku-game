@@ -34,6 +34,14 @@ export const rooms = pgTable(
     allowLateJoin: boolean('allow_late_join').notNull().default(true),
     leaderboardVisible: boolean('leaderboard_visible').notNull().default(true),
     allowPause: boolean('allow_pause').notNull().default(true),
+    disableRightClick: boolean('disable_right_click').notNull().default(true),
+    disableCopyPaste: boolean('disable_copy_paste').notNull().default(true),
+    monitorRightClick: boolean('monitor_right_click').notNull().default(true),
+    monitorTabSwitch: boolean('monitor_tab_switch').notNull().default(true),
+    monitorWindowFocus: boolean('monitor_window_focus').notNull().default(true),
+    monitorWindowResize: boolean('monitor_window_resize').notNull().default(true),
+    fullscreenMode: boolean('fullscreen_mode').notNull().default(false),
+    realtimeAlerts: boolean('realtime_alerts').notNull().default(true),
     gameStatus: text('game_status').notNull().default('waiting'), // waiting | active | paused | ended | closed
     puzzleData: text('puzzle_data').notNull(), // JSON number[81]
     solutionData: text('solution_data').notNull(), // JSON number[81] (server-only)
@@ -66,6 +74,8 @@ export const participants = pgTable(
     className: text('class_name').notNull().default(''),
     sessionTokenHash: text('session_token_hash').notNull(),
     status: text('status').notNull().default('waiting'), // waiting | playing | completed | incomplete
+    activityReviewStatus: text('activity_review_status').notNull().default('auto'), // auto | normal | review | cleared
+    inFullscreen: boolean('in_fullscreen').notNull().default(false),
     joinedAt: timestamp('joined_at').defaultNow().notNull(),
   },
   (table) => [
@@ -88,6 +98,9 @@ export const gameAttempts = pgTable(
     participantId: integer('participant_id')
       .references(() => participants.id, { onDelete: 'cascade' })
       .notNull(),
+    puzzleData: text('puzzle_data'), // JSON number[81] assigned specifically to this participant
+    solutionData: text('solution_data'), // JSON number[81] (server-only, never returned to client)
+    puzzleSignature: text('puzzle_signature'), // 81-char signature guaranteeing uniqueness per room
     boardState: text('board_state').notNull(), // JSON number[81]
     score: integer('score').notNull().default(0),
     correctEntries: integer('correct_entries').notNull().default(0),
@@ -102,6 +115,10 @@ export const gameAttempts = pgTable(
   (table) => [
     index('game_attempts_room_id_idx').on(table.roomId),
     uniqueIndex('game_attempts_participant_id_idx').on(table.participantId),
+    uniqueIndex('game_attempts_room_puzzle_signature_idx').on(
+      table.roomId,
+      table.puzzleSignature,
+    ),
   ],
 );
 
@@ -135,13 +152,36 @@ export const gameResults = pgTable(
   ],
 );
 
+export const activityEvents = pgTable(
+  'activity_events',
+  {
+    id: serial('id').primaryKey(),
+    roomId: integer('room_id')
+      .references(() => rooms.id, { onDelete: 'cascade' })
+      .notNull(),
+    participantId: integer('participant_id')
+      .references(() => participants.id, { onDelete: 'cascade' })
+      .notNull(),
+    eventType: text('event_type').notNull(), // right_click | tab_switch | focus_lost | window_resize | fullscreen_exit
+    durationMs: integer('duration_ms'),
+    details: text('details').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('activity_events_room_id_idx').on(table.roomId),
+    index('activity_events_participant_id_idx').on(table.participantId),
+    index('activity_events_created_at_idx').on(table.createdAt),
+  ],
+);
+
 export const roomsRelations = relations(rooms, ({ many }) => ({
   participants: many(participants),
   attempts: many(gameAttempts),
   results: many(gameResults),
+  activityEvents: many(activityEvents),
 }));
 
-export const participantsRelations = relations(participants, ({ one }) => ({
+export const participantsRelations = relations(participants, ({ one, many }) => ({
   room: one(rooms, {
     fields: [participants.roomId],
     references: [rooms.id],
@@ -154,4 +194,5 @@ export const participantsRelations = relations(participants, ({ one }) => ({
     fields: [participants.id],
     references: [gameResults.participantId],
   }),
+  activityEvents: many(activityEvents),
 }));

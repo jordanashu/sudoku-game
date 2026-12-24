@@ -1,15 +1,19 @@
+import { useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   Clock,
   FileDown,
   Play,
   ShieldCheck,
   Sparkles,
   Trophy,
+  User,
   Users,
   Zap,
 } from 'lucide-react';
 import { MotionReveal } from '../components/GameMotion.tsx';
+import { HowToPlayCard, HowToPlayModal } from '../components/HowToPlaySudoku.tsx';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -100,6 +104,17 @@ const PREVIEW_CELLS: Array<number | ''> = [
 const PREVIEW_SELECTED = 4; // Value 7 at row 0, col 4
 
 export function LandingPage({ onNavigate }: LandingPageProps) {
+  const [showRulesModal, setShowRulesModal] = useState(false);
+
+  const handleLetsPlay = () => {
+    const target = document.getElementById('play-modes');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      onNavigate('/solo');
+    }
+  };
+
   return (
     <MotionReveal className="space-y-20 sm:space-y-28 pb-20">
       {/* Hero Section */}
@@ -122,22 +137,43 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               podium winners automatically, and export school-ready reports.
             </p>
 
-            <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+            <div className="mt-8 flex flex-wrap items-stretch sm:items-center gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('/create')}
-                className="gaming-btn-primary px-6 py-3.5 rounded-2xl text-base whitespace-nowrap"
+                className="gaming-btn-primary px-5 py-3.5 rounded-2xl text-sm sm:text-base whitespace-nowrap"
               >
-                <span>Create a Room (Teacher)</span>
+                <span>Create Room</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/join')}
-                className="gaming-btn-secondary px-6 py-3.5 rounded-2xl text-base whitespace-nowrap"
+                className="gaming-btn-secondary px-5 py-3.5 rounded-2xl text-sm sm:text-base whitespace-nowrap"
               >
                 <Play className="w-4 h-4 shrink-0 text-violet-600 dark:text-sky-300" />
-                <span>Join a Game (Student)</span>
+                <span>Join Game</span>
+              </button>
+              <button
+                type="button"
+                data-testid="hero-play-solo-btn"
+                onClick={() => onNavigate('/solo')}
+                className="gaming-btn-emerald px-5 py-3.5 rounded-2xl text-sm sm:text-base whitespace-nowrap"
+              >
+                <User className="w-4 h-4 shrink-0" />
+                <span>Play Solo</span>
+              </button>
+            </div>
+
+            <div className="mt-4">
+              <button
+                type="button"
+                data-testid="hero-how-to-play-btn"
+                onClick={() => setShowRulesModal(true)}
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-indigo-700 dark:text-sky-300 hover:text-violet-600 dark:hover:text-white transition-colors"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span>New to Sudoku? View Basic Rules</span>
               </button>
             </div>
 
@@ -258,6 +294,94 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
         </div>
       </section>
 
+      {/* Three Ways to Play */}
+      <section
+        id="play-modes"
+        className="max-w-6xl mx-auto px-4 sm:px-6 scroll-mt-24"
+        aria-label="Choose game mode"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <button
+            type="button"
+            onClick={() => onNavigate('/create')}
+            className="gaming-card gaming-card-hover p-6 text-left flex flex-col gap-3 group"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-violet-600 dark:text-sky-300">
+                Teacher
+              </div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">
+                Create Room
+              </h2>
+            </div>
+            <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/75 leading-relaxed flex-1">
+              Host a live classroom competition with unique randomized puzzles, shared timer, and downloadable reports.
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-violet-600 dark:text-sky-300 pt-1">
+              Launch Room <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/join')}
+            className="gaming-card gaming-card-hover p-6 text-left flex flex-col gap-3 group"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
+              <Play className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-indigo-600 dark:text-sky-300">
+                Student
+              </div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">
+                Join Game
+              </h2>
+            </div>
+            <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/75 leading-relaxed flex-1">
+              Enter your teacher&apos;s 6-digit room code or invite link to compete live on your own unique Sudoku board.
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-indigo-600 dark:text-sky-300 pt-1">
+              Enter Code <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="card-play-solo"
+            onClick={() => onNavigate('/solo')}
+            className="gaming-card gaming-card-hover p-6 text-left flex flex-col gap-3 group border-emerald-400/35 dark:border-emerald-400/30"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform">
+              <User className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-600 dark:text-emerald-300">
+                Individual Practice
+              </div>
+              <h2 className="font-display text-xl font-extrabold text-slate-900 dark:text-white mt-0.5">
+                Play Solo
+              </h2>
+            </div>
+            <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/75 leading-relaxed flex-1">
+              Pick any difficulty and timer—or Unlimited mode—to practice independently with local progress saving.
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-emerald-600 dark:text-emerald-300 pt-1">
+              Start Practice <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* How to Play Sudoku – Basic Rules */}
+      <HowToPlayCard
+        onPlayClick={handleLetsPlay}
+        onOpenPopup={() => setShowRulesModal(true)}
+      />
+
       {/* Platform Features */}
       <section id="features" className="max-w-6xl mx-auto px-4 sm:px-6 scroll-mt-24">
         <div className="max-w-2xl">
@@ -338,6 +462,12 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
           </div>
         </div>
       </section>
+
+      <HowToPlayModal
+        open={showRulesModal}
+        onClose={() => setShowRulesModal(false)}
+        onPlayClick={handleLetsPlay}
+      />
     </MotionReveal>
   );
 }

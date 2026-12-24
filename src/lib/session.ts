@@ -24,12 +24,35 @@ export function getTeacherToken(roomCode: string): string {
   return '';
 }
 
+const STUDENT_SESSION_PREFIX = 'sudoku_student_session_';
+
 export function setStudentToken(roomCode: string, token: string) {
   studentTokens.set(roomCode, token);
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(`${STUDENT_SESSION_PREFIX}${roomCode}`, token);
+    } catch {
+      // Ignore storage errors in restricted browsing contexts
+    }
+  }
 }
 
 export function getStudentToken(roomCode: string): string {
-  return studentTokens.get(roomCode) ?? '';
+  const existing = studentTokens.get(roomCode);
+  if (existing) return existing;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.sessionStorage.getItem(`${STUDENT_SESSION_PREFIX}${roomCode}`);
+      if (saved) {
+        studentTokens.set(roomCode, saved);
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return '';
 }
 
 export function buildTeacherControlUrl(roomCode: string, teacherToken: string): string {

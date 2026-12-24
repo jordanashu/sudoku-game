@@ -3,7 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Maximize2,
+  Minimize2,
   PauseCircle,
+  ShieldCheck,
   Trophy,
   Users,
   Volume2,
@@ -12,11 +15,24 @@ import {
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
 import { SudokuBoard } from '../components/SudokuBoard.tsx';
 import {
+  isDuplicateFocusPair,
+  isSignificantResize,
+  type ActivityEventType,
+} from '../lib/activity.ts';
+import {
   capitalize,
   computeRemainingMs,
   formatDuration,
   formatRemainingMs,
 } from '../lib/format.ts';
+import {
+  enterFullscreen,
+  exitFullscreenSafe,
+  getFullscreenElement,
+  hasFullscreenFallbackAllowed,
+  isFullscreenSupported,
+  subscribeFullscreenChange,
+} from '../lib/fullscreen.ts';
 import { getStudentToken } from '../lib/session.ts';
 import {
   playErrorSound,
@@ -35,9 +51,14 @@ import type {
 interface StudentGamePageProps {
   roomCode: string;
   onNavigate: (path: string) => void;
+  onFullscreenChromeChange?: (hide: boolean) => void;
 }
 
-export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) {
+export function StudentGamePage({
+  roomCode,
+  onNavigate,
+  onFullscreenChromeChange,
+}: StudentGamePageProps) {
   const token = getStudentToken(roomCode);
   const [payload, setPayload] = useState<StudentRoomPayload | null>(null);
   const [room, setRoom] = useState<PublicRoomSummary | null>(null);
@@ -55,11 +76,32 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(getFullscreenElement()));
+  const [hasStartedInFullscreen, setHasStartedInFullscreen] = useState(() =>
+    Boolean(getFullscreenElement()),
+  );
+  const [fullscreenError, setFullscreenError] = useState('');
+  const [unsupportedFallbackAllowed, setUnsupportedFallbackAllowed] = useState(() =>
+    hasFullscreenFallbackAllowed(roomCode),
+  );
+  const [enteringFullscreen, setEnteringFullscreen] = useState(false);
+  const fullscreenSupported = isFullscreenSupported();
 
   const warned2mRef = useRef(false);
   const warned1mRef = useRef(false);
   const moveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const moveSeqRef = useRef(0);
+  const lastRightClickAtRef = useRef(0);
+  const lastHiddenAtRef = useRef<number | null>(null);
+  const pendingTabEventIdRef = useRef<number | null>(null);
+  const lastBlurAtRef = useRef<number | null>(null);
+  const pendingBlurEventIdRef = useRef<number | null>(null);
+  const lastViewportRef = useRef<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 0,
+    height: typeof window !== 'undefined' ? window.innerHeight : 0,
+  });
+  const wasFullscreenRef = useRef(false);
+  const lastReportedFullscreenRef = useRef<boolean | null>(null);
 
   const applyServerPayload = useCallback((data: StudentRoomPayload) => {
     setPayload(data);
@@ -147,6 +189,330 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
   }, [room, clockOffsetMs, payload?.participant.status, soundEnabled]);
+
+  const gameContainerRef = useRef<HTMLDivElement | null>(null);
+  const disableRightClick = room?.disableRightClick ?? false;
+  const disableCopyPaste = room?.disableCopyPaste ?? false;
+  const monitorRightClick = room?.monitorRightClick ?? false;
+  const monitorTabSwitch = room?.monitorTabSwitch ?? false;
+  const monitorWindowFocus = room?.monitorWindowFocus ?? false;
+  const monitorWindowResize = room?.monitorWindowResize ?? false;
+  const fullscreenMode = room?.fullscreenMode ?? false;
+  const isPlayingActive =
+    room?.gameStatus === 'active' && payload?.participant.status !== 'completed';
+
+  const isWaitingStatus = room?.gameStatus === 'waiting';
+
+  const reportActivityEvent = useCallback(
+    async (
+      eventType: ActivityEventType,
+      details = '',
+      durationMs: number | null = null,
+    ): Promise<number | null> => {
+      const canReport = isPlayingActive || (eventType === 'fullscreen_exit' && isWaitingStatus);
+      if (!token || !canReport) return null;
+      try {
+        const res = await fetch(`/api/rooms/${roomCode}/activity`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ eventType, details, durationMs }),
+          keepalive: true,
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return typeof data?.eventId === 'number' ? data.eventId : null;
+      } catch {
+        // Non-blocking: monitoring never interrupts gameplay
+        return null;
+      }
+    },
+    [roomCode, token, isPlayingActive, isWaitingStatus],
+  );
+
+  const patchActivityDuration = useCallback(
+    (eventId: number, durationMs: number) => {
+      if (!token || eventId <= 0 || durationMs <= 0) return;
+      fetch(`/api/rooms/${roomCode}/activity/${eventId}/duration`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ durationMs: Math.round(durationMs) }),
+        keepalive: true,
+      }).catch(() => {
+        // Non-blocking
+      });
+    },
+    [roomCode, token],
+  );
+
+  const reportFullscreenState = useCallback(
+    (inFs: boolean) => {
+      if (!token) return;
+      if (lastReportedFullscreenRef.current === inFs) return;
+      lastReportedFullscreenRef.current = inFs;
+      fetch(`/api/rooms/${roomCode}/fullscreen`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ inFullscreen: inFs }),
+        keepalive: true,
+      }).catch(() => {
+        // Non-blocking: fullscreen reporting must never interrupt gameplay
+      });
+    },
+    [roomCode, token],
+  );
+
+  // Hide app navigation/footer while in fullscreen during waiting lobby or active play
+  useEffect(() => {
+    const shouldHide = Boolean(
+      (isWaitingStatus || isPlayingActive) && (isFullscreen || unsupportedFallbackAllowed),
+    );
+    onFullscreenChromeChange?.(shouldHide);
+    return () => {
+      onFullscreenChromeChange?.(false);
+    };
+  }, [isWaitingStatus, isPlayingActive, isFullscreen, unsupportedFallbackAllowed, onFullscreenChromeChange]);
+
+  // Clear live fullscreen status if student leaves the page while in fullscreen
+  useEffect(() => {
+    return () => {
+      if (wasFullscreenRef.current) {
+        reportFullscreenState(false);
+      }
+    };
+  }, [reportFullscreenState]);
+
+  const handleEnterFullscreen = useCallback(async () => {
+    if (enteringFullscreen) return;
+    setEnteringFullscreen(true);
+    setFullscreenError('');
+    try {
+      const ok = await enterFullscreen();
+      if (ok) {
+        setIsFullscreen(true);
+        setHasStartedInFullscreen(true);
+        wasFullscreenRef.current = true;
+        reportFullscreenState(true);
+      } else {
+        setFullscreenError(
+          'Fullscreen mode could not be activated. Please click the button again or allow fullscreen access in your browser.',
+        );
+      }
+    } finally {
+      setEnteringFullscreen(false);
+    }
+  }, [enteringFullscreen, reportFullscreenState]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    if (getFullscreenElement()) {
+      await exitFullscreenSafe();
+    } else {
+      await handleEnterFullscreen();
+    }
+  }, [handleEnterFullscreen]);
+
+  // Enforce anti-cheating controls & log right-clicks ONLY inside the Sudoku game interface
+  useEffect(() => {
+    const el = gameContainerRef.current;
+    if (!el || (!disableRightClick && !disableCopyPaste && !monitorRightClick)) return;
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (disableRightClick) e.preventDefault();
+      if (monitorRightClick && isPlayingActive) {
+        const now = Date.now();
+        if (now - lastRightClickAtRef.current >= 500) {
+          lastRightClickAtRef.current = now;
+          void reportActivityEvent(
+            'right_click',
+            disableRightClick
+              ? 'Context menu blocked in game area'
+              : 'Context menu opened in game area',
+          );
+        }
+      }
+    };
+    const onClipboard = (e: ClipboardEvent) => {
+      if (disableCopyPaste) e.preventDefault();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!disableCopyPaste) return;
+      if (!((e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(e.key.toLowerCase()))) return;
+      const target = e.target as Node | null;
+      const insideGame = target !== null && el.contains(target);
+      const selection = window.getSelection();
+      const selectionInsideGame = Boolean(
+        selection &&
+          selection.rangeCount > 0 &&
+          ((selection.anchorNode && el.contains(selection.anchorNode)) ||
+            (selection.focusNode && el.contains(selection.focusNode))),
+      );
+      if (insideGame || selectionInsideGame) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('contextmenu', onContextMenu);
+    el.addEventListener('copy', onClipboard);
+    el.addEventListener('cut', onClipboard);
+    el.addEventListener('paste', onClipboard);
+    window.addEventListener('keydown', onKeyDown, true);
+
+    return () => {
+      el.removeEventListener('contextmenu', onContextMenu);
+      el.removeEventListener('copy', onClipboard);
+      el.removeEventListener('cut', onClipboard);
+      el.removeEventListener('paste', onClipboard);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [
+    disableRightClick,
+    disableCopyPaste,
+    monitorRightClick,
+    isPlayingActive,
+    room?.gameStatus,
+    reportActivityEvent,
+  ]);
+
+  // Monitor tab visibility, window focus, significant resizes, and fullscreen exits during active play
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const nowFull = Boolean(getFullscreenElement());
+      setIsFullscreen(nowFull);
+      if (nowFull) {
+        setHasStartedInFullscreen(true);
+        setFullscreenError('');
+        reportFullscreenState(true);
+      } else if (wasFullscreenRef.current) {
+        reportFullscreenState(false);
+        if (fullscreenMode && isWaitingStatus) {
+          void reportActivityEvent('fullscreen_exit', 'Exited fullscreen mode in waiting lobby');
+        }
+      }
+      wasFullscreenRef.current = nowFull;
+    };
+    syncFullscreen();
+
+    lastViewportRef.current = { width: window.innerWidth, height: window.innerHeight };
+
+    if (!isPlayingActive) {
+      return subscribeFullscreenChange(syncFullscreen);
+    }
+
+    let resizeTimer: number | null = null;
+
+    const onVisibilityChange = () => {
+      if (!monitorTabSwitch) return;
+      const now = Date.now();
+      if (document.hidden) {
+        lastHiddenAtRef.current = now;
+        void reportActivityEvent('tab_switch', 'Switched tab or minimized browser').then(
+          (eventId) => {
+            if (eventId !== null && lastHiddenAtRef.current !== null) {
+              pendingTabEventIdRef.current = eventId;
+            }
+          },
+        );
+      } else if (lastHiddenAtRef.current !== null) {
+        const elapsed = now - lastHiddenAtRef.current;
+        const eventId = pendingTabEventIdRef.current;
+        lastHiddenAtRef.current = null;
+        pendingTabEventIdRef.current = null;
+        if (eventId !== null && elapsed > 0) {
+          patchActivityDuration(eventId, elapsed);
+        }
+      }
+    };
+
+    const onWindowBlur = () => {
+      if (!monitorWindowFocus) return;
+      const now = Date.now();
+      if (document.hidden || isDuplicateFocusPair(lastHiddenAtRef.current, now)) return;
+      if (lastBlurAtRef.current !== null && now - lastBlurAtRef.current < 1500) return;
+      lastBlurAtRef.current = now;
+      void reportActivityEvent('focus_lost', 'Browser window lost focus').then((eventId) => {
+        if (eventId !== null && lastBlurAtRef.current !== null) {
+          pendingBlurEventIdRef.current = eventId;
+        }
+      });
+    };
+
+    const onWindowFocus = () => {
+      if (lastBlurAtRef.current === null) return;
+      const elapsed = Date.now() - lastBlurAtRef.current;
+      const eventId = pendingBlurEventIdRef.current;
+      lastBlurAtRef.current = null;
+      pendingBlurEventIdRef.current = null;
+      if (eventId !== null && elapsed > 0) {
+        patchActivityDuration(eventId, elapsed);
+      }
+    };
+
+    const onResize = () => {
+      if (!monitorWindowResize) return;
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const prev = lastViewportRef.current;
+        const nextW = window.innerWidth;
+        const nextH = window.innerHeight;
+        if (isSignificantResize(prev.width, prev.height, nextW, nextH)) {
+          lastViewportRef.current = { width: nextW, height: nextH };
+          void reportActivityEvent(
+            'window_resize',
+            `Viewport changed (${prev.width}×${prev.height} → ${nextW}×${nextH})`,
+          );
+        }
+      }, 600);
+    };
+
+    const onFullscreenChange = () => {
+      const nowFull = Boolean(getFullscreenElement());
+      setIsFullscreen(nowFull);
+      if (nowFull) {
+        setHasStartedInFullscreen(true);
+        setFullscreenError('');
+        reportFullscreenState(true);
+      } else if (wasFullscreenRef.current) {
+        reportFullscreenState(false);
+        if (fullscreenMode && isPlayingActive) {
+          void reportActivityEvent('fullscreen_exit', 'Exited fullscreen mode');
+        }
+      }
+      wasFullscreenRef.current = nowFull;
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('resize', onResize);
+    const unsubscribeFullscreen = subscribeFullscreenChange(onFullscreenChange);
+
+    return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('resize', onResize);
+      unsubscribeFullscreen();
+    };
+  }, [
+    isPlayingActive,
+    isWaitingStatus,
+    monitorTabSwitch,
+    monitorWindowFocus,
+    monitorWindowResize,
+    fullscreenMode,
+    reportActivityEvent,
+    patchActivityDuration,
+    reportFullscreenState,
+  ]);
 
   const sendMove = useCallback(
     async (cellIndex: number | null, value: number | null, resetAll = false) => {
@@ -322,8 +688,136 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
 
   // --- WAITING LOBBY ---
   if (isWaiting) {
+    const waitingNeedsActivation = Boolean(
+      fullscreenMode && !isFullscreen && !hasStartedInFullscreen && !unsupportedFallbackAllowed,
+    );
+    const waitingNeedsReturn = Boolean(
+      fullscreenMode && !isFullscreen && hasStartedInFullscreen && !unsupportedFallbackAllowed,
+    );
+
+    if (waitingNeedsActivation) {
+      return (
+        <MotionReveal
+          triggerKey="waiting-fullscreen-activation"
+          className="max-w-xl mx-auto px-4 py-12 sm:py-20"
+        >
+          <div
+            data-testid="fullscreen-activation-screen"
+            className="gaming-card-strong p-8 sm:p-10 text-center space-y-6"
+          >
+            <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/35 to-sky-400/35 blur-lg animate-pulse" />
+              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(99,102,241,0.75)]">
+                <Maximize2 className="w-8 h-8" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-widest text-violet-600 dark:text-sky-300">
+                {room.gameTitle} • Room {room.roomCode}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+                Enter Fullscreen to Join Lobby
+              </h1>
+              <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/80 leading-relaxed">
+                Welcome back,{' '}
+                <span className="font-extrabold text-slate-900 dark:text-white">
+                  {payload.participant.studentName}
+                </span>
+                . Your session and unique Sudoku puzzle are preserved. Click below to enter fullscreen mode and rejoin the waiting lobby.
+              </p>
+            </div>
+            {fullscreenError && (
+              <div
+                role="alert"
+                data-testid="fullscreen-error-message"
+                className="rounded-xl border border-rose-400/50 bg-rose-500/12 px-4 py-3 text-left text-xs font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{fullscreenError}</span>
+              </div>
+            )}
+            <div className="space-y-3">
+              <button
+                type="button"
+                data-testid="enter-fullscreen-join-btn"
+                disabled={enteringFullscreen}
+                onClick={() => void handleEnterFullscreen()}
+                className="gaming-btn-primary w-full py-4 rounded-2xl text-base disabled:opacity-65"
+              >
+                <Maximize2 className="w-5 h-5" />
+                <span>
+                  {enteringFullscreen ? 'Entering Fullscreen...' : 'Enter Fullscreen & Join Game'}
+                </span>
+              </button>
+              {!fullscreenSupported && (
+                <button
+                  type="button"
+                  data-testid="continue-supported-view-btn"
+                  onClick={() => {
+                    setUnsupportedFallbackAllowed(true);
+                    setFullscreenError('');
+                  }}
+                  className="gaming-btn-secondary w-full py-2.5 rounded-xl text-xs"
+                >
+                  Continue in Supported View
+                </button>
+              )}
+            </div>
+          </div>
+        </MotionReveal>
+      );
+    }
+
     return (
       <MotionReveal triggerKey="waiting" className="max-w-xl mx-auto px-4 py-14 sm:py-20">
+        {waitingNeedsReturn && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fs-lobby-exit-title"
+            data-testid="fullscreen-exit-reminder"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md"
+          >
+            <div className="gaming-card-strong max-w-md w-full p-7 sm:p-8 text-center space-y-5">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-[0_10px_28px_-8px_rgba(245,158,11,0.75)]">
+                <Maximize2 className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <h2
+                  id="fs-lobby-exit-title"
+                  className="font-display text-2xl font-extrabold text-slate-900 dark:text-white"
+                >
+                  Please Return to Fullscreen
+                </h2>
+                <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/80 leading-relaxed">
+                  Fullscreen mode was exited. This event has been recorded for your teacher&apos;s review, but your spot in the lobby and assigned puzzle are saved—you are{' '}
+                  <strong className="text-slate-900 dark:text-white">not disqualified</strong>.
+                </p>
+              </div>
+              {fullscreenError && (
+                <div
+                  role="alert"
+                  data-testid="fullscreen-error-message"
+                  className="rounded-xl border border-rose-400/50 bg-rose-500/12 px-3.5 py-2.5 text-left text-xs font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{fullscreenError}</span>
+                </div>
+              )}
+              <button
+                type="button"
+                data-testid="return-fullscreen-btn"
+                disabled={enteringFullscreen}
+                onClick={() => void handleEnterFullscreen()}
+                className="gaming-btn-primary w-full py-3.5 rounded-2xl text-sm disabled:opacity-65"
+              >
+                <Maximize2 className="w-4 h-4" />
+                <span>{enteringFullscreen ? 'Entering Fullscreen...' : 'Return to Fullscreen'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="gaming-card-strong p-8 sm:p-10 text-center space-y-6">
           <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
             <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/30 to-sky-400/30 blur-lg animate-pulse" />
@@ -348,15 +842,44 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
             </p>
           </div>
 
-          <div className="rounded-2xl border border-indigo-200/80 dark:border-violet-400/30 bg-indigo-50/70 dark:bg-white/[0.05] py-4 px-7 inline-flex items-center gap-3">
-            <Users className="w-5 h-5 text-violet-600 dark:text-sky-300" />
-            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-              {room.totalJoined}
-            </span>
-            <span className="text-sm font-bold text-slate-600 dark:text-indigo-200/80">
-              {room.totalJoined === 1 ? 'student joined' : 'students joined'}
-            </span>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="rounded-2xl border border-indigo-200/80 dark:border-violet-400/30 bg-indigo-50/70 dark:bg-white/[0.05] py-4 px-7 inline-flex items-center gap-3">
+              <Users className="w-5 h-5 text-violet-600 dark:text-sky-300" />
+              <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                {room.totalJoined}
+              </span>
+              <span className="text-sm font-bold text-slate-600 dark:text-indigo-200/80">
+                {room.totalJoined === 1 ? 'student joined' : 'students joined'}
+              </span>
+            </div>
+
+            {fullscreenMode && isFullscreen && (
+              <button
+                type="button"
+                aria-label="Exit fullscreen"
+                onClick={() => void handleToggleFullscreen()}
+                className="gaming-btn-secondary px-4 py-3 rounded-2xl text-xs"
+                title="Exit Fullscreen"
+              >
+                <Minimize2 className="w-4 h-4" />
+                <span>In Fullscreen</span>
+              </button>
+            )}
           </div>
+
+          {(monitorRightClick ||
+            monitorTabSwitch ||
+            monitorWindowFocus ||
+            monitorWindowResize ||
+            fullscreenMode) && (
+            <div className="rounded-xl border border-indigo-200/70 dark:border-white/[0.10] bg-white/60 dark:bg-white/[0.03] px-4 py-3 text-left text-xs text-slate-600 dark:text-indigo-200/80 flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-violet-600 dark:text-sky-300 shrink-0 mt-0.5" />
+              <span>
+                <strong className="text-slate-900 dark:text-white">Academic Honesty Reminder:</strong>{' '}
+                Play on your own without external assistance tools. This room records browser activity events for teacher review only—never screenshots, keystrokes, or browsing history.
+              </span>
+            </div>
+          )}
         </div>
       </MotionReveal>
     );
@@ -430,9 +953,132 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
   // --- ACTIVE / PAUSED / COMPLETED ---
   const showWarning2m = !isCompleted && !isPaused && remainingMs > 60_000 && remainingMs <= 120_000;
   const showWarning1m = !isCompleted && !isPaused && remainingMs > 0 && remainingMs <= 60_000;
+  const needsFullscreenActivation = Boolean(
+    fullscreenMode &&
+      isPlayingActive &&
+      !isFullscreen &&
+      !hasStartedInFullscreen &&
+      !unsupportedFallbackAllowed,
+  );
+  const needsFullscreenReturn = Boolean(
+    fullscreenMode &&
+      isPlayingActive &&
+      !isFullscreen &&
+      hasStartedInFullscreen &&
+      !unsupportedFallbackAllowed,
+  );
+
+  // Fullscreen Activation Screen shown immediately when teacher starts the game
+  if (needsFullscreenActivation) {
+    return (
+      <MotionReveal
+        triggerKey="fullscreen-activation"
+        className="max-w-xl mx-auto px-4 py-12 sm:py-20"
+      >
+        <div
+          data-testid="fullscreen-activation-screen"
+          className="gaming-card-strong p-8 sm:p-10 text-center space-y-6"
+        >
+          <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/35 to-sky-400/35 blur-lg animate-pulse" />
+            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(99,102,241,0.75)]">
+              <Maximize2 className="w-8 h-8" />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold uppercase tracking-widest text-violet-600 dark:text-sky-300">
+              {room.gameTitle} • Room {room.roomCode}
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+              Ready to Start in Fullscreen Mode
+            </h1>
+            <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/80 leading-relaxed">
+              Welcome,{' '}
+              <span className="font-extrabold text-slate-900 dark:text-white">
+                {payload.participant.studentName}
+              </span>
+              . Your teacher has started the challenge. Click below to enter fullscreen mode and unlock your Sudoku board.
+            </p>
+          </div>
+
+          <div className="inline-flex items-center gap-3 rounded-2xl border border-indigo-200/80 dark:border-violet-400/35 bg-indigo-50/70 dark:bg-white/[0.05] px-6 py-3">
+            <Clock className="w-4 h-4 text-violet-600 dark:text-sky-300 shrink-0" />
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-indigo-200/75">
+              Time Left
+            </span>
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {formatRemainingMs(remainingMs)}
+            </span>
+          </div>
+
+          {fullscreenError && (
+            <div
+              role="alert"
+              data-testid="fullscreen-error-message"
+              className="rounded-xl border border-rose-400/50 bg-rose-500/12 px-4 py-3 text-left text-xs font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2.5"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{fullscreenError}</span>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              data-testid="enter-fullscreen-start-btn"
+              disabled={enteringFullscreen}
+              onClick={() => void handleEnterFullscreen()}
+              className="gaming-btn-primary w-full py-4 rounded-2xl text-base disabled:opacity-65"
+            >
+              <Maximize2 className="w-5 h-5" />
+              <span>
+                {enteringFullscreen ? 'Entering Fullscreen...' : 'Enter Fullscreen & Start Game'}
+              </span>
+            </button>
+
+            {!fullscreenSupported && (
+              <div className="rounded-xl border border-amber-400/45 bg-amber-500/10 p-4 text-left space-y-2.5">
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  Your current browser or device does not support the Fullscreen API. You can still play in a focused view.
+                </p>
+                <button
+                  type="button"
+                  data-testid="continue-supported-view-btn"
+                  onClick={() => {
+                    setUnsupportedFallbackAllowed(true);
+                    setFullscreenError('');
+                  }}
+                  className="gaming-btn-secondary w-full py-2.5 rounded-xl text-xs"
+                >
+                  Continue in Supported View
+                </button>
+              </div>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-indigo-200/70">
+            Exiting fullscreen during the game notifies your teacher, but you will never be automatically disqualified.
+          </p>
+        </div>
+      </MotionReveal>
+    );
+  }
 
   return (
-    <MotionReveal triggerKey="active" className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-5">
+    <MotionReveal
+      triggerKey="active"
+      className={`max-w-6xl mx-auto px-3 sm:px-6 ${
+        isFullscreen ? 'py-3 sm:py-5' : 'py-5 sm:py-8'
+      } space-y-5`}
+    >
+      <div
+        ref={gameContainerRef}
+        data-testid="sudoku-game-interface"
+        data-disable-right-click={disableRightClick ? 'true' : 'false'}
+        data-disable-copy-paste={disableCopyPaste ? 'true' : 'false'}
+        className={`space-y-5 ${disableCopyPaste ? 'select-none' : ''}`}
+      >
       <WinnerCelebration active={isCompleted} />
 
       {/* Sleek Frosted Game HUD */}
@@ -493,6 +1139,18 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
             </div>
           </div>
 
+          {fullscreenMode && (
+            <button
+              type="button"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              onClick={() => void handleToggleFullscreen()}
+              className="gaming-btn-secondary p-2.5 rounded-xl"
+              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          )}
+
           <button
             type="button"
             aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
@@ -503,6 +1161,54 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
           </button>
         </div>
       </div>
+
+      {/* Fullscreen Exit Reminder Overlay */}
+      {needsFullscreenReturn && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fs-exit-title"
+          data-testid="fullscreen-exit-reminder"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md"
+        >
+          <div className="gaming-card-strong max-w-md w-full p-7 sm:p-8 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-[0_10px_28px_-8px_rgba(245,158,11,0.75)]">
+              <Maximize2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-2">
+              <h2
+                id="fs-exit-title"
+                className="font-display text-2xl font-extrabold text-slate-900 dark:text-white"
+              >
+                Please Return to Fullscreen
+              </h2>
+              <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/80 leading-relaxed">
+                Fullscreen mode was exited. This event has been recorded for your teacher&apos;s review, but your progress is saved and you are <strong className="text-slate-900 dark:text-white">not disqualified</strong>.
+              </p>
+            </div>
+            {fullscreenError && (
+              <div
+                role="alert"
+                data-testid="fullscreen-error-message"
+                className="rounded-xl border border-rose-400/50 bg-rose-500/12 px-3.5 py-2.5 text-left text-xs font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{fullscreenError}</span>
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="return-fullscreen-btn"
+              disabled={enteringFullscreen}
+              onClick={() => void handleEnterFullscreen()}
+              className="gaming-btn-primary w-full py-3.5 rounded-2xl text-sm disabled:opacity-65"
+            >
+              <Maximize2 className="w-4 h-4" />
+              <span>{enteringFullscreen ? 'Entering Fullscreen...' : 'Return to Fullscreen'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Warning Banners */}
       {isPaused && (
@@ -614,7 +1320,7 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
             notesMode={notesMode}
             onToggleNotesMode={() => setNotesMode((m) => !m)}
             notes={notes}
-            disabled={isPaused || isCompleted || isEnded}
+            disabled={isPaused || isCompleted || isEnded || needsFullscreenReturn}
             recentlyUpdatedIndex={recentlyUpdatedIndex}
             lastCorrectIndex={lastCorrectIndex}
           />
@@ -711,6 +1417,7 @@ export function StudentGamePage({ roomCode, onNavigate }: StudentGamePageProps) 
             </div>
           )}
         </aside>
+      </div>
       </div>
     </MotionReveal>
   );

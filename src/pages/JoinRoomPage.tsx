@@ -1,7 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Loader2, Sparkles, Trophy, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Loader2,
+  Maximize2,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { MotionReveal } from '../components/GameMotion.tsx';
 import { capitalize, formatDuration, isValidRoomCode } from '../lib/format.ts';
+import {
+  enterFullscreen,
+  getFullscreenElement,
+  isFullscreenSupported,
+  markFullscreenFallbackAllowed,
+} from '../lib/fullscreen.ts';
 import { setStudentToken } from '../lib/session.ts';
 import type { PublicRoomSummary } from '../lib/types.ts';
 
@@ -19,6 +34,15 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
   const [checking, setChecking] = useState(false);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
+  const [joinedState, setJoinedState] = useState<{
+    roomCode: string;
+    token: string;
+    studentName: string;
+    room: PublicRoomSummary;
+  } | null>(null);
+  const [enteringFullscreen, setEnteringFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState('');
+  const fullscreenSupported = isFullscreenSupported();
 
   useEffect(() => {
     const clean = roomCode.trim();
@@ -84,12 +108,169 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
         return;
       }
       setStudentToken(code, data.participantToken);
+      const joinedRoom = data.payload?.room as PublicRoomSummary | undefined;
+      const joinedName = (data.payload?.participant?.studentName as string | undefined) || studentName.trim();
+
+      if (joinedRoom?.fullscreenMode && !getFullscreenElement()) {
+        setFullscreenError('');
+        setJoinedState({
+          roomCode: code,
+          token: data.participantToken,
+          studentName: joinedName,
+          room: joinedRoom,
+        });
+        return;
+      }
+
+      if (joinedRoom?.fullscreenMode && getFullscreenElement()) {
+        fetch(`/api/rooms/${code}/fullscreen`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.participantToken}`,
+          },
+          body: JSON.stringify({ inFullscreen: true }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+
       onNavigate(`/play/${code}`);
     } catch {
       setError('Network error while joining room. Please try again.');
     } finally {
       setJoining(false);
     }
+  }
+
+  async function handleEnterFullscreenAndJoin() {
+    if (!joinedState || enteringFullscreen) return;
+    setEnteringFullscreen(true);
+    setFullscreenError('');
+    try {
+      const ok = await enterFullscreen();
+      if (!ok) {
+        setFullscreenError(
+          'Fullscreen mode could not be activated. Please click the button again or allow fullscreen access in your browser.',
+        );
+        return;
+      }
+
+      fetch(`/api/rooms/${joinedState.roomCode}/fullscreen`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${joinedState.token}`,
+        },
+        body: JSON.stringify({ inFullscreen: true }),
+        keepalive: true,
+      }).catch(() => {});
+
+      onNavigate(`/play/${joinedState.roomCode}`);
+    } finally {
+      setEnteringFullscreen(false);
+    }
+  }
+
+  if (joinedState) {
+    const isLive = joinedState.room.gameStatus === 'active' || joinedState.room.gameStatus === 'paused';
+    return (
+      <MotionReveal
+        triggerKey="join-fullscreen-activation"
+        className="max-w-xl mx-auto px-4 sm:px-6 py-12 sm:py-20"
+      >
+        <div
+          data-testid="join-fullscreen-activation-screen"
+          className="gaming-card-strong p-8 sm:p-10 text-center space-y-6"
+        >
+          <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/35 to-sky-400/35 blur-lg animate-pulse" />
+            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(99,102,241,0.75)]">
+              <Maximize2 className="w-8 h-8" />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold uppercase tracking-widest text-violet-600 dark:text-sky-300">
+              {joinedState.room.gameTitle} • Room {joinedState.roomCode}
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+              You&apos;re In! Enter Fullscreen to Continue
+            </h1>
+            <p className="text-sm font-medium text-slate-600 dark:text-indigo-100/80 leading-relaxed">
+              Welcome,{' '}
+              <span className="font-extrabold text-slate-900 dark:text-white">
+                {joinedState.studentName}
+              </span>
+              .{' '}
+              {isLive
+                ? 'The competition is already live! Activate fullscreen mode to jump straight into your unique Sudoku board.'
+                : 'Activate fullscreen mode to enter the waiting lobby. You will stay in fullscreen automatically when your teacher starts the game.'}
+            </p>
+          </div>
+
+          <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-2xl border border-indigo-200/80 dark:border-violet-400/35 bg-indigo-50/70 dark:bg-white/[0.05] px-5 py-3 text-xs font-bold text-slate-700 dark:text-indigo-100">
+            <span className="text-violet-700 dark:text-sky-300">
+              {capitalize(joinedState.room.difficulty)}
+            </span>
+            <span aria-hidden="true">•</span>
+            <span>{formatDuration(joinedState.room.durationSeconds)}</span>
+            <span aria-hidden="true">•</span>
+            <span className={isLive ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}>
+              {isLive ? 'Game Live' : 'Waiting Lobby Ready'}
+            </span>
+          </div>
+
+          {fullscreenError && (
+            <div
+              role="alert"
+              data-testid="fullscreen-error-message"
+              className="rounded-xl border border-rose-400/50 bg-rose-500/12 px-4 py-3 text-left text-xs font-bold text-rose-700 dark:text-rose-200 flex items-start gap-2.5"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{fullscreenError}</span>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              data-testid="enter-fullscreen-join-btn"
+              disabled={enteringFullscreen}
+              onClick={() => void handleEnterFullscreenAndJoin()}
+              className="gaming-btn-primary w-full py-4 rounded-2xl text-base disabled:opacity-65"
+            >
+              <Maximize2 className="w-5 h-5" />
+              <span>
+                {enteringFullscreen ? 'Entering Fullscreen...' : 'Enter Fullscreen & Join Game'}
+              </span>
+            </button>
+
+            {!fullscreenSupported && (
+              <div className="rounded-xl border border-amber-400/45 bg-amber-500/10 p-4 text-left space-y-2.5">
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  Your current browser or device does not support the Fullscreen API. You can continue in a focused view.
+                </p>
+                <button
+                  type="button"
+                  data-testid="continue-supported-view-btn"
+                  onClick={() => {
+                    markFullscreenFallbackAllowed(joinedState.roomCode);
+                    onNavigate(`/play/${joinedState.roomCode}`);
+                  }}
+                  className="gaming-btn-secondary w-full py-2.5 rounded-xl text-xs"
+                >
+                  Continue in Supported View
+                </button>
+              </div>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-indigo-200/70">
+            Your room session and unique Sudoku puzzle are already saved. Exiting fullscreen notifies your teacher, but you will never be automatically disqualified.
+          </p>
+        </div>
+      </MotionReveal>
+    );
   }
 
   return (
@@ -214,6 +395,43 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
             placeholder="e.g., Grade 8A"
             className="gaming-input"
           />
+        </div>
+
+        {/* Academic Honesty & Privacy Notice */}
+        <div
+          data-testid="academic-honesty-notice"
+          className="rounded-2xl border border-indigo-300/60 dark:border-violet-400/30 bg-indigo-50/70 dark:bg-violet-500/[0.08] p-4 text-xs leading-relaxed text-slate-700 dark:text-indigo-100/85 space-y-1.5"
+        >
+          <div className="flex items-center gap-2 font-display text-xs font-extrabold uppercase tracking-wider text-violet-700 dark:text-sky-300">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>Academic Honesty Notice</span>
+          </div>
+          <p className="font-medium">
+            Please solve this Sudoku challenge on your own without external assistance tools (such as Google Lens, Gemini, ChatGPT, or other apps).
+          </p>
+          {preview ? (
+            <p className="text-[11px] font-medium text-slate-600 dark:text-indigo-200/75">
+              {preview.monitorRightClick ||
+              preview.monitorTabSwitch ||
+              preview.monitorWindowFocus ||
+              preview.monitorWindowResize ||
+              preview.fullscreenMode
+                ? `This room logs browser activity for teacher review (${[
+                    preview.monitorRightClick && 'right-clicks',
+                    preview.monitorTabSwitch && 'tab switches',
+                    preview.monitorWindowFocus && 'focus changes',
+                    preview.monitorWindowResize && 'major resizes',
+                    preview.fullscreenMode && 'fullscreen exits',
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}). Events are review indicators only—no screenshots, keystrokes, or browsing history are captured.`
+                : 'Activity monitoring is turned off for this room.'}
+            </p>
+          ) : (
+            <p className="text-[11px] font-medium text-slate-600 dark:text-indigo-200/75">
+              Depending on teacher settings, browser events like tab switches, focus changes, right-clicks, or fullscreen exits may be shared with your teacher for review. No screenshots, keystrokes, or browsing history are captured.
+            </p>
+          )}
         </div>
 
         <button

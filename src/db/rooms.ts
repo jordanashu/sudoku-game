@@ -1,10 +1,21 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from './index.ts';
-import { gameAttempts, gameResults, participants, rooms, users } from './schema.ts';
+import { activityEvents, gameAttempts, gameResults, participants, rooms, users } from './schema.ts';
+import {
+  sanitizeActivityDetails,
+  sanitizeActivityDurationMs,
+  summarizeParticipantActivity,
+  type ActivityEventRecord,
+  type ActivityEventType,
+  type ActivityReviewStatus,
+  type ParticipantActivitySummary,
+} from '../lib/activity.ts';
 import {
   evaluateBoard,
   generateSudoku,
+  generateUniquePuzzleVariant,
+  getPuzzleSignature,
   rankParticipants,
   sanitizeBoardAgainstPuzzle,
   type Difficulty,
@@ -65,6 +76,23 @@ function parseBoard(jsonStr: string): number[] {
   return Array<number>(81).fill(0);
 }
 
+function cryptoRng(): number {
+  return crypto.randomInt(0, 0x100000000) / 0x100000000;
+}
+
+function resolveAttemptPuzzle(
+  room: typeof rooms.$inferSelect,
+  attempt?: typeof gameAttempts.$inferSelect | null,
+): { puzzle: number[]; solution: number[] } {
+  const puzzle = attempt?.puzzleData
+    ? parseBoard(attempt.puzzleData)
+    : parseBoard(room.puzzleData);
+  const solution = attempt?.solutionData
+    ? parseBoard(attempt.solutionData)
+    : parseBoard(room.solutionData);
+  return { puzzle, solution };
+}
+
 function toPublicSummary(
   room: typeof rooms.$inferSelect,
   rows: Array<{ status: string }>,
@@ -89,6 +117,14 @@ function toPublicSummary(
     allowLateJoin: room.allowLateJoin,
     leaderboardVisible: room.leaderboardVisible,
     allowPause: room.allowPause,
+    disableRightClick: room.disableRightClick,
+    disableCopyPaste: room.disableCopyPaste,
+    monitorRightClick: room.monitorRightClick,
+    monitorTabSwitch: room.monitorTabSwitch,
+    monitorWindowFocus: room.monitorWindowFocus,
+    monitorWindowResize: room.monitorWindowResize,
+    fullscreenMode: room.fullscreenMode,
+    realtimeAlerts: room.realtimeAlerts,
     gameStatus: room.gameStatus as GameStatus,
     startTime: room.startTime ? room.startTime.toISOString() : null,
     endTime: room.endTime ? room.endTime.toISOString() : null,
@@ -135,6 +171,14 @@ export interface CreateRoomInput {
   allowLateJoin: boolean;
   leaderboardVisible: boolean;
   allowPause: boolean;
+  disableRightClick: boolean;
+  disableCopyPaste: boolean;
+  monitorRightClick: boolean;
+  monitorTabSwitch: boolean;
+  monitorWindowFocus: boolean;
+  monitorWindowResize: boolean;
+  fullscreenMode: boolean;
+  realtimeAlerts: boolean;
   startImmediately: boolean;
 }
 
@@ -178,6 +222,14 @@ export async function createRoom(input: CreateRoomInput): Promise<{
             allowLateJoin: input.allowLateJoin,
             leaderboardVisible: input.leaderboardVisible,
             allowPause: input.allowPause,
+            disableRightClick: input.disableRightClick,
+            disableCopyPaste: input.disableCopyPaste,
+            monitorRightClick: input.monitorRightClick,
+            monitorTabSwitch: input.monitorTabSwitch,
+            monitorWindowFocus: input.monitorWindowFocus,
+            monitorWindowResize: input.monitorWindowResize,
+            fullscreenMode: input.fullscreenMode,
+            realtimeAlerts: input.realtimeAlerts,
             gameStatus: input.startImmediately ? 'active' : 'waiting',
             puzzleData: JSON.stringify(generated.puzzle),
             solutionData: JSON.stringify(generated.solution),
@@ -524,11 +576,14 @@ export async function getTeacherRoomPayload(
       rank: rankMap.get(p.participantId),
     }));
 
+    const activitySummaries = await fetchActivitySummariesForRoom(room);
+
     return {
       room: toPublicSummary(room, participantRows),
       puzzle: parseBoard(room.puzzleData),
       participants: enriched,
       results,
+      activitySummaries,
     };
   } catch (error) {
     if (error instanceof HttpError) throw error;
@@ -665,43 +720,89 @@ export async function joinRoomAsStudent(
       );
     }
 
-    const participantToken = generateOpaqueToken();
-    const sessionTokenHash = hashToken(participantToken);
     const initialStatus: ParticipantStatus =
       room.gameStatus === 'active' || room.gameStatus === 'paused' ? 'playing' : 'waiting';
 
-    const puzzle = parseBoard(room.puzzleData);
-    const totalEditable = puzzle.filter((v) => v === 0).length;
+    const basePuzzle = parseBoard(room.puzzleData);
+    const baseSolution = parseBoard(room.solutionData);
+    const existingSigRows = await db
+      .select({ puzzleSignature: gameAttempts.puzzleSignature })
+      .from(gameAttempts)
+      .where(eq(gameAttempts.roomId, room.id));
+    const existingSignatures = new Set<string>([getPuzzleSignature(basePuzzle)]);
+    for (const row of existingSigRows) {
+      if (row.puzzleSignature) existingSignatures.add(row.puzzleSignature);
+    }
 
-    const [participant] = await db
-      .insert(participants)
-      .values({
-        roomId: room.id,
-        studentName: cleanName,
-        normalizedName: norm,
-        className: className.trim(),
-        sessionTokenHash,
-        status: initialStatus,
-      })
-      .returning();
+    let participant: typeof participants.$inferSelect | null = null;
+    for (let attemptIdx = 0; attemptIdx < 12; attemptIdx++) {
+      const variant = generateUniquePuzzleVariant(
+        basePuzzle,
+        baseSolution,
+        existingSignatures,
+        room.difficulty as Difficulty,
+        cryptoRng,
+      );
+      const puzzleSignature = getPuzzleSignature(variant.puzzle);
+      const participantTokenAttempt = generateOpaqueToken();
+      const sessionTokenHashAttempt = hashToken(participantTokenAttempt);
 
-    await db.insert(gameAttempts).values({
-      roomId: room.id,
-      participantId: participant.id,
-      boardState: JSON.stringify(puzzle),
-      score: 0,
-      correctEntries: 0,
-      incorrectEntries: 0,
-      totalMistakes: 0,
-      totalEditable,
-      attemptStatus: initialStatus === 'waiting' ? 'playing' : initialStatus,
-    });
+      try {
+        participant = await db.transaction(async (tx) => {
+          const [insertedParticipant] = await tx
+            .insert(participants)
+            .values({
+              roomId: room.id,
+              studentName: cleanName,
+              normalizedName: norm,
+              className: className.trim(),
+              sessionTokenHash: sessionTokenHashAttempt,
+              status: initialStatus,
+            })
+            .returning();
 
-    const payload = await getStudentRoomPayload(roomCode, participantToken);
-    const liveRows = await fetchLiveParticipantRows(room.id);
-    const liveRow = liveRows.find((r) => r.participantId === participant.id)!;
+          await tx.insert(gameAttempts).values({
+            roomId: room.id,
+            participantId: insertedParticipant.id,
+            puzzleData: JSON.stringify(variant.puzzle),
+            solutionData: JSON.stringify(variant.solution),
+            puzzleSignature,
+            boardState: JSON.stringify(variant.puzzle),
+            score: 0,
+            correctEntries: 0,
+            incorrectEntries: 0,
+            totalMistakes: 0,
+            totalEditable: variant.editableCount,
+            attemptStatus: initialStatus === 'waiting' ? 'playing' : initialStatus,
+          });
 
-    return { participantToken, payload, liveRow };
+          return insertedParticipant;
+        });
+
+        const payload = await getStudentRoomPayload(roomCode, participantTokenAttempt);
+        const liveRows = await fetchLiveParticipantRows(room.id);
+        const liveRow = liveRows.find((r) => r.participantId === participant!.id)!;
+        return { participantToken: participantTokenAttempt, payload, liveRow };
+      } catch (err: unknown) {
+        const pgErr = err as {
+          code?: string;
+          constraint?: string;
+          cause?: { code?: string; constraint?: string };
+        };
+        const code = pgErr?.code ?? pgErr?.cause?.code;
+        const constraint = pgErr?.constraint ?? pgErr?.cause?.constraint ?? '';
+        if (code === '23505' && constraint.includes('puzzle_signature')) {
+          existingSignatures.add(puzzleSignature);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    throw new HttpError(
+      500,
+      'Could not allocate a unique Sudoku puzzle for this room. Please try again.',
+    );
   } catch (error) {
     if (error instanceof HttpError) throw error;
     const pgErr = error as { code?: string; cause?: { code?: string } };
@@ -738,14 +839,13 @@ export async function getStudentRoomPayload(
   try {
     await finalizeExpiredIfNeeded(roomCode);
     const { room, participant } = await resolveParticipant(roomCode, participantToken);
-    const puzzle = parseBoard(room.puzzleData);
-    const solution = parseBoard(room.solutionData);
-
     const [attempt] = await db
       .select()
       .from(gameAttempts)
       .where(eq(gameAttempts.participantId, participant.id))
       .limit(1);
+
+    const { puzzle, solution } = resolveAttemptPuzzle(room, attempt);
 
     const boardState = attempt ? parseBoard(attempt.boardState) : puzzle.slice();
     const evaluation = evaluateBoard(
@@ -833,9 +933,6 @@ export async function submitStudentBoardMove(
       throw new HttpError(400, 'You have already completed this puzzle.');
     }
 
-    const puzzle = parseBoard(room.puzzleData);
-    const solution = parseBoard(room.solutionData);
-
     const txResult = await db.transaction(async (tx) => {
       const [attempt] = await tx
         .select()
@@ -843,6 +940,8 @@ export async function submitStudentBoardMove(
         .where(eq(gameAttempts.participantId, participant.id))
         .for('update')
         .limit(1);
+
+      const { puzzle, solution } = resolveAttemptPuzzle(room, attempt);
 
       let nextBoard = attempt ? parseBoard(attempt.boardState) : puzzle.slice();
       let totalMistakes = attempt?.totalMistakes ?? 0;
@@ -893,6 +992,9 @@ export async function submitStudentBoardMove(
         .values({
           roomId: room.id,
           participantId: participant.id,
+          puzzleData: JSON.stringify(puzzle),
+          solutionData: JSON.stringify(solution),
+          puzzleSignature: attempt?.puzzleSignature ?? null,
           boardState: JSON.stringify(sanitizedBoard),
           score: evaluation.score,
           correctEntries: evaluation.correctEntries,
@@ -926,6 +1028,7 @@ export async function submitStudentBoardMove(
         .where(eq(participants.id, participant.id));
 
       return {
+        puzzle,
         sanitizedBoard,
         evaluation,
         totalMistakes,
@@ -935,7 +1038,7 @@ export async function submitStudentBoardMove(
       };
     });
 
-    const { sanitizedBoard, evaluation, totalMistakes, completionTimeSec, nextStatus, justCompleted } = txResult;
+    const { puzzle, sanitizedBoard, evaluation, totalMistakes, completionTimeSec, nextStatus, justCompleted } = txResult;
 
     // Trigger automatic game ending strictly on a server-validated complete puzzle
     let autoEnded = false;
@@ -1206,5 +1309,315 @@ export async function restoreRoomByTeacher(
     if (error instanceof HttpError) throw error;
     console.error('Database restoreRoomByTeacher failed:', error);
     throw new Error('Failed to restore classroom game history.', { cause: error });
+  }
+}
+
+const MAX_ACTIVITY_EVENTS_PER_PARTICIPANT = 200;
+
+function isEventTypeEnabledForRoom(
+  room: typeof rooms.$inferSelect,
+  eventType: ActivityEventType,
+): boolean {
+  switch (eventType) {
+    case 'right_click':
+      return room.monitorRightClick || room.disableRightClick;
+    case 'tab_switch':
+      return room.monitorTabSwitch;
+    case 'focus_lost':
+      return room.monitorWindowFocus;
+    case 'window_resize':
+      return room.monitorWindowResize;
+    case 'fullscreen_exit':
+      return room.fullscreenMode;
+    default:
+      return false;
+  }
+}
+
+async function fetchActivitySummariesForRoom(
+  room: typeof rooms.$inferSelect,
+  onlyParticipantId?: number,
+): Promise<ParticipantActivitySummary[]> {
+  const pRows = await db
+    .select({
+      participantId: participants.id,
+      studentName: participants.studentName,
+      className: participants.className,
+      status: participants.status,
+      activityReviewStatus: participants.activityReviewStatus,
+      inFullscreen: participants.inFullscreen,
+    })
+    .from(participants)
+    .where(
+      onlyParticipantId
+        ? and(eq(participants.roomId, room.id), eq(participants.id, onlyParticipantId))
+        : eq(participants.roomId, room.id),
+    )
+    .orderBy(asc(participants.joinedAt));
+
+  if (pRows.length === 0) return [];
+
+  const eRows = await db
+    .select({
+      id: activityEvents.id,
+      roomId: activityEvents.roomId,
+      participantId: activityEvents.participantId,
+      eventType: activityEvents.eventType,
+      durationMs: activityEvents.durationMs,
+      details: activityEvents.details,
+      createdAt: activityEvents.createdAt,
+    })
+    .from(activityEvents)
+    .where(
+      onlyParticipantId
+        ? and(
+            eq(activityEvents.roomId, room.id),
+            eq(activityEvents.participantId, onlyParticipantId),
+          )
+        : eq(activityEvents.roomId, room.id),
+    )
+    .orderBy(desc(activityEvents.createdAt))
+    .limit(onlyParticipantId ? 200 : 1500);
+
+  const nameMap = new Map(pRows.map((p) => [p.participantId, p.studentName]));
+  const grouped = new Map<number, ActivityEventRecord[]>();
+  for (const ev of eRows) {
+    const record: ActivityEventRecord = {
+      id: ev.id,
+      roomId: ev.roomId,
+      participantId: ev.participantId,
+      studentName: nameMap.get(ev.participantId) ?? 'Student',
+      eventType: ev.eventType as ActivityEventType,
+      durationMs: ev.durationMs ?? null,
+      details: ev.details,
+      createdAt: ev.createdAt.toISOString(),
+    };
+    const arr = grouped.get(ev.participantId);
+    if (arr) arr.push(record);
+    else grouped.set(ev.participantId, [record]);
+  }
+
+  return pRows.map((p) =>
+    summarizeParticipantActivity(
+      {
+        participantId: p.participantId,
+        studentName: p.studentName,
+        className: p.className,
+        status: p.status,
+        activityReviewStatus: (p.activityReviewStatus as ActivityReviewStatus) || 'auto',
+        inFullscreen: p.inFullscreen,
+      },
+      grouped.get(p.participantId) ?? [],
+      room.roomCode,
+      room.gameStatus,
+    ),
+  );
+}
+
+export async function logStudentActivityEvent(
+  roomCode: string,
+  participantToken: string,
+  eventType: ActivityEventType,
+  rawDurationMs?: number | null,
+  rawDetails?: string,
+): Promise<{
+  recorded: boolean;
+  event?: ActivityEventRecord;
+  summary?: ParticipantActivitySummary;
+  realtimeAlerts: boolean;
+}> {
+  try {
+    const { room, participant } = await resolveParticipant(roomCode, participantToken);
+
+    const allowInWaiting = eventType === 'fullscreen_exit' && room.gameStatus === 'waiting';
+    if ((room.gameStatus !== 'active' && !allowInWaiting) || participant.status === 'completed') {
+      return { recorded: false, realtimeAlerts: room.realtimeAlerts };
+    }
+    if (!isEventTypeEnabledForRoom(room, eventType)) {
+      return { recorded: false, realtimeAlerts: room.realtimeAlerts };
+    }
+
+    const [{ total }] = await db
+      .select({ total: count() })
+      .from(activityEvents)
+      .where(eq(activityEvents.participantId, participant.id));
+
+    if (Number(total) >= MAX_ACTIVITY_EVENTS_PER_PARTICIPANT) {
+      return { recorded: false, realtimeAlerts: room.realtimeAlerts };
+    }
+
+    const durationMs = sanitizeActivityDurationMs(rawDurationMs);
+    const details = sanitizeActivityDetails(rawDetails);
+
+    if (eventType === 'fullscreen_exit') {
+      await db
+        .update(participants)
+        .set({ inFullscreen: false })
+        .where(eq(participants.id, participant.id));
+    }
+
+    const [inserted] = await db
+      .insert(activityEvents)
+      .values({
+        roomId: room.id,
+        participantId: participant.id,
+        eventType,
+        durationMs,
+        details,
+      })
+      .returning();
+
+    const eventRecord: ActivityEventRecord = {
+      id: inserted.id,
+      roomId: inserted.roomId,
+      participantId: inserted.participantId,
+      studentName: participant.studentName,
+      eventType: inserted.eventType as ActivityEventType,
+      durationMs: inserted.durationMs ?? null,
+      details: inserted.details,
+      createdAt: inserted.createdAt.toISOString(),
+    };
+
+    const [summary] = await fetchActivitySummariesForRoom(room, participant.id);
+
+    return {
+      recorded: true,
+      event: eventRecord,
+      summary,
+      realtimeAlerts: room.realtimeAlerts,
+    };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database logStudentActivityEvent failed:', error);
+    throw new Error('Could not record activity event.', { cause: error });
+  }
+}
+
+export async function getTeacherActivitySummaries(
+  roomCode: string,
+  teacherToken: string,
+): Promise<{
+  room: PublicRoomSummary;
+  activitySummaries: ParticipantActivitySummary[];
+}> {
+  try {
+    const room = await assertTeacherToken(roomCode, teacherToken);
+    const participantRows = await fetchLiveParticipantRows(room.id);
+    const activitySummaries = await fetchActivitySummariesForRoom(room);
+    return {
+      room: toPublicSummary(room, participantRows),
+      activitySummaries,
+    };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database getTeacherActivitySummaries failed:', error);
+    throw new Error('Could not load activity monitoring report.', { cause: error });
+  }
+}
+
+export async function updateParticipantActivityReview(
+  roomCode: string,
+  teacherToken: string,
+  participantId: number,
+  reviewStatus: ActivityReviewStatus,
+): Promise<ParticipantActivitySummary> {
+  try {
+    const room = await assertTeacherToken(roomCode, teacherToken);
+    const [updated] = await db
+      .update(participants)
+      .set({ activityReviewStatus: reviewStatus })
+      .where(and(eq(participants.id, participantId), eq(participants.roomId, room.id)))
+      .returning();
+
+    if (!updated) {
+      throw new HttpError(404, 'Participant not found in this room.');
+    }
+
+    const [summary] = await fetchActivitySummariesForRoom(room, participantId);
+    return summary;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database updateParticipantActivityReview failed:', error);
+    throw new Error('Could not update teacher review status.', { cause: error });
+  }
+}
+
+export async function updateStudentActivityDuration(
+  roomCode: string,
+  participantToken: string,
+  eventId: number,
+  rawDurationMs: number,
+): Promise<{
+  updated: boolean;
+  event?: ActivityEventRecord;
+  summary?: ParticipantActivitySummary;
+}> {
+  try {
+    const { room, participant } = await resolveParticipant(roomCode, participantToken);
+    const durationMs = sanitizeActivityDurationMs(rawDurationMs);
+    if (durationMs === null) {
+      return { updated: false };
+    }
+
+    const [updated] = await db
+      .update(activityEvents)
+      .set({ durationMs })
+      .where(
+        and(
+          eq(activityEvents.id, eventId),
+          eq(activityEvents.roomId, room.id),
+          eq(activityEvents.participantId, participant.id),
+          isNull(activityEvents.durationMs),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      return { updated: false };
+    }
+
+    const eventRecord: ActivityEventRecord = {
+      id: updated.id,
+      roomId: updated.roomId,
+      participantId: updated.participantId,
+      studentName: participant.studentName,
+      eventType: updated.eventType as ActivityEventType,
+      durationMs: updated.durationMs ?? null,
+      details: updated.details,
+      createdAt: updated.createdAt.toISOString(),
+    };
+
+    const [summary] = await fetchActivitySummariesForRoom(room, participant.id);
+    return { updated: true, event: eventRecord, summary };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database updateStudentActivityDuration failed:', error);
+    throw new Error('Could not update event duration.', { cause: error });
+  }
+}
+
+export async function updateStudentFullscreenState(
+  roomCode: string,
+  participantToken: string,
+  inFullscreen: boolean,
+): Promise<{
+  updated: boolean;
+  participantId: number;
+  summary?: ParticipantActivitySummary;
+}> {
+  try {
+    const { room, participant } = await resolveParticipant(roomCode, participantToken);
+
+    await db
+      .update(participants)
+      .set({ inFullscreen })
+      .where(and(eq(participants.id, participant.id), eq(participants.roomId, room.id)));
+
+    const [summary] = await fetchActivitySummariesForRoom(room, participant.id);
+    return { updated: true, participantId: participant.id, summary };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Database updateStudentFullscreenState failed:', error);
+    throw new Error('Could not update fullscreen status.', { cause: error });
   }
 }

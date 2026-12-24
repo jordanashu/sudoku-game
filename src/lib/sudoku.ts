@@ -226,6 +226,103 @@ export function generateSudoku(
   };
 }
 
+export function getPuzzleSignature(puzzle: number[]): string {
+  return puzzle.join('');
+}
+
+/**
+ * Applies valid Sudoku symmetry transformations (digit relabeling, band/stack
+ * row & column swaps, and optional transpose) identically to both puzzle and
+ * solution. Preserves solvability, single-solution uniqueness, clue count, and
+ * logical difficulty while producing a distinct number arrangement in O(81).
+ */
+export function transformSudokuPair(
+  basePuzzle: number[],
+  baseSolution: number[],
+  rng: () => number = Math.random,
+): { puzzle: number[]; solution: number[] } {
+  const perm = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9], rng);
+  const digitMap = [0, ...perm];
+
+  const bandOrder = shuffle([0, 1, 2], rng);
+  const stackOrder = shuffle([0, 1, 2], rng);
+
+  const rows: number[] = [];
+  for (const band of bandOrder) {
+    const inner = shuffle([0, 1, 2], rng);
+    for (const r of inner) rows.push(band * 3 + r);
+  }
+
+  const cols: number[] = [];
+  for (const stack of stackOrder) {
+    const inner = shuffle([0, 1, 2], rng);
+    for (const c of inner) cols.push(stack * 3 + c);
+  }
+
+  const transpose = rng() < 0.5;
+  const puzzle = Array<number>(81).fill(0);
+  const solution = Array<number>(81).fill(0);
+
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const srcR = rows[transpose ? c : r];
+      const srcC = cols[transpose ? r : c];
+      const srcIdx = srcR * 9 + srcC;
+      const dstIdx = r * 9 + c;
+      puzzle[dstIdx] = digitMap[basePuzzle[srcIdx]];
+      solution[dstIdx] = digitMap[baseSolution[srcIdx]];
+    }
+  }
+
+  return { puzzle, solution };
+}
+
+/**
+ * Generates a unique, valid, single-solution puzzle variant for a participant
+ * that does not collide with any puzzle signature already assigned in the room.
+ */
+export function generateUniquePuzzleVariant(
+  basePuzzle: number[],
+  baseSolution: number[],
+  existingSignatures: Set<string>,
+  difficulty: Difficulty,
+  rng: () => number = Math.random,
+  maxTransformAttempts: number = 40,
+): GeneratedPuzzle {
+  const hasValidBase =
+    basePuzzle.length === 81 &&
+    baseSolution.length === 81 &&
+    isValidSolvedBoard(baseSolution);
+
+  if (hasValidBase) {
+    for (let i = 0; i < maxTransformAttempts; i++) {
+      const variant = transformSudokuPair(basePuzzle, baseSolution, rng);
+      const sig = getPuzzleSignature(variant.puzzle);
+      if (!existingSignatures.has(sig)) {
+        const cluesCount = variant.puzzle.reduce((acc, v) => acc + (v !== 0 ? 1 : 0), 0);
+        return {
+          puzzle: variant.puzzle,
+          solution: variant.solution,
+          difficulty,
+          cluesCount,
+          editableCount: 81 - cluesCount,
+        };
+      }
+    }
+  }
+
+  // Fallback: generate a fresh independent unique-solution board
+  for (let i = 0; i < 8; i++) {
+    const fresh = generateSudoku(difficulty, rng);
+    const sig = getPuzzleSignature(fresh.puzzle);
+    if (!existingSignatures.has(sig)) {
+      return fresh;
+    }
+  }
+
+  throw new Error('Could not generate a unique Sudoku puzzle variant for this participant.');
+}
+
 export function findConflicts(board: number[]): Set<number> {
   const conflicts = new Set<number>();
 

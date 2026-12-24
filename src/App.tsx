@@ -9,6 +9,7 @@ import { JoinRoomPage } from './pages/JoinRoomPage.tsx';
 import { StudentGamePage } from './pages/StudentGamePage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
 import { TeacherHistoryPage } from './pages/TeacherHistoryPage.tsx';
+import { SoloGamePage } from './pages/SoloGamePage.tsx';
 
 function getCurrentRoute(): string {
   return window.location.pathname || '/';
@@ -16,6 +17,7 @@ function getCurrentRoute(): string {
 
 export default function App() {
   const [route, setRoute] = useState<string>(getCurrentRoute);
+  const [hideChrome, setHideChrome] = useState(false);
   // Default to the deep royal dark gaming theme unless the user explicitly switches to light
   const [dark, setDark] = useState<boolean>(() => {
     try {
@@ -68,20 +70,31 @@ export default function App() {
   } else if (teacherMatch) {
     content = <TeacherDashboardPage roomCode={teacherMatch[1]} onNavigate={navigate} />;
   } else if (playMatch) {
-    content = <StudentGamePage roomCode={playMatch[1]} onNavigate={navigate} />;
+    content = (
+      <StudentGamePage
+        roomCode={playMatch[1]}
+        onNavigate={navigate}
+        onFullscreenChromeChange={setHideChrome}
+      />
+    );
   } else if (resultsMatch) {
     content = <ResultsPage roomCode={resultsMatch[1]} onNavigate={navigate} />;
   } else if (route === '/history') {
     content = <TeacherHistoryPage onNavigate={navigate} />;
+  } else if (route === '/solo') {
+    content = <SoloGamePage onNavigate={navigate} />;
   }
+
+  const suppressChrome = Boolean(playMatch && hideChrome);
 
   return (
     <div className="relative z-0 min-h-screen flex flex-col text-slate-900 dark:text-slate-50 transition-colors duration-300">
       <SudokuBackdrop />
-      <TopBar onNavigate={navigate} />
+      {!suppressChrome && <TopBar onNavigate={navigate} />}
 
       <main className="flex-1">{content}</main>
 
+      {!suppressChrome && (
       <footer className="relative border-t border-indigo-200/70 dark:border-white/[0.10] bg-white/70 dark:bg-[#0b091e]/75 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-7 flex flex-col gap-4 text-sm text-slate-600 dark:text-indigo-200/75">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -92,6 +105,16 @@ export default function App() {
               </span>
             </span>
             <div className="flex flex-wrap items-center gap-4 sm:gap-5">
+              <a
+                href="/solo"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/solo');
+                }}
+                className="font-bold text-slate-700 dark:text-indigo-100 hover:text-violet-600 dark:hover:text-sky-300 transition-colors"
+              >
+                Play Solo
+              </a>
               <a
                 href="/join"
                 onClick={(e) => {
@@ -130,6 +153,7 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
     </div>
   );
 }

@@ -73,6 +73,16 @@ export function TopBar({ onNavigate }: TopBarProps) {
             How It Works
           </a>
           <a
+            href="/solo"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/solo');
+            }}
+            className="hover:text-violet-600 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0"
+          >
+            Play Solo
+          </a>
+          <a
             href="/join"
             onClick={(e) => {
               e.preventDefault();
