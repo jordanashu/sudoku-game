@@ -48,6 +48,15 @@ export function escapeCsvCell(value: string | number | null | undefined): string
   return str;
 }
 
+export function sanitizeSpreadsheetCell(value: string | number | null | undefined): string | number {
+  if (typeof value === 'number') return value;
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 export function resolveShareableOrigin(origin: string): string {
   const cleaned = origin.replace(/\/$/, '');
   // Private dev preview URLs (ais-dev-*) return 403 to students; map to the shared host (ais-pre-*).

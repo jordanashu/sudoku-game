@@ -8,6 +8,7 @@ import {
   formatDuration,
   isValidRoomCode,
   resolveShareableOrigin,
+  sanitizeSpreadsheetCell,
 } from './format';
 
 test('formatDuration formats seconds as MM:SS or -- when missing', () => {
@@ -39,6 +40,14 @@ test('escapeCsvCell neutralizes formulas and quotes special characters', () => {
   assert.equal(escapeCsvCell('+SUM(A1:A2)'), "'+SUM(A1:A2)");
   assert.equal(escapeCsvCell('Priya, "A"'), '"Priya, ""A"""');
   assert.equal(escapeCsvCell(100), '100');
+});
+
+test('sanitizeSpreadsheetCell neutralizes formulas in Excel exports while preserving numbers', () => {
+  assert.equal(sanitizeSpreadsheetCell('=HYPERLINK("https://evil.example","Click")'), '\'=HYPERLINK("https://evil.example","Click")');
+  assert.equal(sanitizeSpreadsheetCell('@SUM(A1:A5)'), "'@SUM(A1:A5)");
+  assert.equal(sanitizeSpreadsheetCell('Normal Student'), 'Normal Student');
+  assert.equal(sanitizeSpreadsheetCell(95), 95);
+  assert.equal(sanitizeSpreadsheetCell(null), '');
 });
 
 test('short join URL helpers produce clean /j/<code> links with no tokens', () => {

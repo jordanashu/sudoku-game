@@ -7,7 +7,7 @@ import {
   formatReviewStatusLabel,
   type ParticipantActivitySummary,
 } from './activity.ts';
-import { capitalize, escapeCsvCell, formatDuration } from './format.ts';
+import { capitalize, escapeCsvCell, formatDuration, sanitizeSpreadsheetCell } from './format.ts';
 import type { LeaderboardEntry, PublicRoomSummary } from './types.ts';
 
 function safeFileName(title: string, code: string, ext: string, prefix = 'sudoku'): string {
@@ -174,9 +174,13 @@ export function downloadExcelReport(
   ];
 
   const wb = XLSX.utils.book_new();
-  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  const wsSummary = XLSX.utils.aoa_to_sheet(
+    summaryRows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell))),
+  );
   wsSummary['!cols'] = [{ wch: 28 }, { wch: 36 }];
-  const wsRankings = XLSX.utils.aoa_to_sheet(rankingRows);
+  const wsRankings = XLSX.utils.aoa_to_sheet(
+    rankingRows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell))),
+  );
   wsRankings['!cols'] = [
     { wch: 8 },
     { wch: 24 },
@@ -346,10 +350,10 @@ export function downloadAntiCheatExcelReport(
 
   const summarySheet = XLSX.utils.aoa_to_sheet([
     ['Sudoku Classroom Challenge — Anti-Cheating Activity Report'],
-    ['School Name', room.schoolName || 'N/A'],
-    ['Teacher Name', room.teacherName || 'N/A'],
-    ['Class / Section', room.className || 'N/A'],
-    ['Game Title', room.gameTitle],
+    ['School Name', sanitizeSpreadsheetCell(room.schoolName || 'N/A')],
+    ['Teacher Name', sanitizeSpreadsheetCell(room.teacherName || 'N/A')],
+    ['Class / Section', sanitizeSpreadsheetCell(room.className || 'N/A')],
+    ['Game Title', sanitizeSpreadsheetCell(room.gameTitle)],
     ['Room Code', room.roomCode],
     ['Game Status', capitalize(room.gameStatus)],
     ['Generated At', new Date().toLocaleString()],
@@ -385,8 +389,8 @@ export function downloadAntiCheatExcelReport(
       'Teacher Review Status',
     ],
     ...summaries.map((s) => [
-      s.studentName,
-      s.className || '-',
+      sanitizeSpreadsheetCell(s.studentName),
+      sanitizeSpreadsheetCell(s.className || '-'),
       s.roomCode,
       capitalize(s.participantStatus),
       s.tabSwitchCount,
@@ -395,7 +399,7 @@ export function downloadAntiCheatExcelReport(
       s.windowResizeCount,
       s.fullscreenExitCount,
       s.totalSuspiciousCount,
-      s.lastActivityLabel,
+      sanitizeSpreadsheetCell(s.lastActivityLabel),
       formatTimestamp(s.lastActivityAt),
       formatReviewStatusLabel(s.severity, s.reviewStatus),
     ]),
@@ -433,11 +437,11 @@ export function downloadAntiCheatExcelReport(
   const timelineSheet = XLSX.utils.aoa_to_sheet([
     ['Student Name', 'Class / Section', 'Activity Type', 'Duration', 'Details', 'Timestamp'],
     ...allEvents.map((e) => [
-      e.studentName,
-      e.className,
-      e.eventType,
+      sanitizeSpreadsheetCell(e.studentName),
+      sanitizeSpreadsheetCell(e.className),
+      sanitizeSpreadsheetCell(e.eventType),
       e.duration,
-      e.details,
+      sanitizeSpreadsheetCell(e.details),
       e.timestamp,
     ]),
   ]);

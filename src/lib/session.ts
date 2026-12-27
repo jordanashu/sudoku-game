@@ -18,6 +18,11 @@ export function getTeacherToken(roomCode: string): string {
     const hashToken = params.get('token');
     if (hashToken) {
       teacherTokens.set(roomCode, hashToken);
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        // Ignore history restriction errors
+      }
       return hashToken;
     }
   }

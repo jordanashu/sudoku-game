@@ -27,7 +27,8 @@ export const requireAuth = async (
     req.user = await adminAuth.verifyIdToken(token);
     next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+    const errName = error instanceof Error ? error.name : 'AuthVerificationError';
+    console.error('Firebase ID token verification failed:', errName);
     res.status(401).json({ error: 'Unauthorized: Invalid token' });
   }
 };

@@ -40,34 +40,73 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '64kb' }));
 
-// Simple sliding-window in-memory rate limiter (no external dependency needed)
-const rateBuckets = new Map<string, number[]>();
+// Baseline security headers (omitting X-Frame-Options to preserve iframe embedding)
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
+
+// Bounded sliding-window in-memory rate limiter (no external dependency needed)
+interface RateBucket {
+  timestamps: number[];
+  windowMs: number;
+  expiresAt: number;
+}
+const MAX_RATE_BUCKETS = 10_000;
+const rateBuckets = new Map<string, RateBucket>();
+
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const existing = rateBuckets.get(key);
+  const active = existing
+    ? existing.timestamps.filter((ts) => now - ts < windowMs)
+    : [];
+  if (active.length >= maxRequests) {
+    return false;
+  }
+  if (!existing && rateBuckets.size >= MAX_RATE_BUCKETS) {
+    // Evict oldest entry to prevent unbounded memory growth
+    const oldestKey = rateBuckets.keys().next().value;
+    if (oldestKey !== undefined) rateBuckets.delete(oldestKey);
+  }
+  active.push(now);
+  rateBuckets.set(key, {
+    timestamps: active,
+    windowMs,
+    expiresAt: now + windowMs,
+  });
+  return true;
+}
+
 function rateLimit(keyPrefix: string, maxRequests: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const key = `${keyPrefix}:${ip}`;
-    const now = Date.now();
-    const list = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < windowMs);
-    if (list.length >= maxRequests) {
+    if (!checkRateLimit(key, maxRequests, windowMs)) {
       res.status(429).json({ error: 'Too many requests. Please slow down briefly.' });
       return;
     }
-    list.push(now);
-    rateBuckets.set(key, list);
     next();
   };
 }
 
-// Periodic cleanup of expired rate limit buckets
+// Periodic cleanup of expired rate limit buckets using each bucket's own window
 setInterval(() => {
   const now = Date.now();
-  for (const [k, list] of rateBuckets.entries()) {
-    const active = list.filter((ts) => now - ts < 60_000);
+  for (const [k, bucket] of rateBuckets.entries()) {
+    const active = bucket.timestamps.filter((ts) => now - ts < bucket.windowMs);
     if (active.length === 0) rateBuckets.delete(k);
-    else rateBuckets.set(k, active);
+    else {
+      bucket.timestamps = active;
+      bucket.expiresAt = Math.max(...active) + bucket.windowMs;
+    }
   }
 }, 60_000).unref();
 
@@ -254,7 +293,7 @@ app.post(
   },
 );
 
-app.get('/api/rooms/:code', async (req, res) => {
+app.get('/api/rooms/:code', rateLimit('room_info', 120, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -268,7 +307,7 @@ app.get('/api/rooms/:code', async (req, res) => {
   }
 });
 
-app.get('/api/rooms/:code/teacher', async (req, res) => {
+app.get('/api/rooms/:code/teacher', rateLimit('teacher_read', 90, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -283,7 +322,7 @@ app.get('/api/rooms/:code/teacher', async (req, res) => {
   }
 });
 
-app.post('/api/rooms/:code/control', async (req, res) => {
+app.post('/api/rooms/:code/control', rateLimit('teacher_control', 40, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -364,7 +403,7 @@ app.post(
   },
 );
 
-app.get('/api/rooms/:code/student', async (req, res) => {
+app.get('/api/rooms/:code/student', rateLimit('student_read', 120, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -447,7 +486,7 @@ app.post(
   },
 );
 
-app.get('/api/rooms/:code/results', async (req, res) => {
+app.get('/api/rooms/:code/results', rateLimit('results_read', 90, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -576,7 +615,7 @@ app.patch(
 );
 
 // Anti-cheating monitoring: authorized teacher report retrieval
-app.get('/api/rooms/:code/activity', async (req, res) => {
+app.get('/api/rooms/:code/activity', rateLimit('activity_read', 90, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -591,7 +630,7 @@ app.get('/api/rooms/:code/activity', async (req, res) => {
 });
 
 // Anti-cheating monitoring: authorized teacher review status update
-app.patch('/api/rooms/:code/activity/:participantId/review', async (req, res) => {
+app.patch('/api/rooms/:code/activity/:participantId/review', rateLimit('activity_review', 60, 60_000), async (req, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -627,7 +666,7 @@ app.patch('/api/rooms/:code/activity/:participantId/review', async (req, res) =>
   }
 });
 
-app.get('/api/teacher/history', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/teacher/history', rateLimit('history_read', 60, 60_000), requireAuth, async (req: AuthRequest, res) => {
   try {
     const history = await getTeacherHistoryByUid(req.user!.uid);
     res.json({ rooms: history });
@@ -636,7 +675,7 @@ app.get('/api/teacher/history', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.delete('/api/teacher/history/:code', requireAuth, async (req: AuthRequest, res) => {
+app.delete('/api/teacher/history/:code', rateLimit('history_delete', 30, 60_000), requireAuth, async (req: AuthRequest, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -650,7 +689,7 @@ app.delete('/api/teacher/history/:code', requireAuth, async (req: AuthRequest, r
   }
 });
 
-app.post('/api/teacher/history/:code/restore', requireAuth, async (req: AuthRequest, res) => {
+app.post('/api/teacher/history/:code/restore', rateLimit('history_restore', 30, 60_000), requireAuth, async (req: AuthRequest, res) => {
   try {
     const code = req.params.code.trim();
     if (!isValidRoomCode(code)) {
@@ -665,11 +704,59 @@ app.post('/api/teacher/history/:code/restore', requireAuth, async (req: AuthRequ
 
 // --- Server Boot with Vite Middleware in Dev ---
 const httpServer = http.createServer(app);
-const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+const MAX_WS_PER_IP = 150;
+const wsCountsByIp = new Map<string, number>();
+
+function isAllowedWsOrigin(req: http.IncomingMessage): boolean {
+  const originHeader = req.headers.origin;
+  if (!originHeader) return true; // Non-browser clients / same-origin probes
+  try {
+    const originHost = new URL(originHeader).host.toLowerCase();
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+    if (!rawHost) return false;
+    return originHost === rawHost;
+  } catch {
+    return false;
+  }
+}
+
+const wss = new WebSocketServer({
+  server: httpServer,
+  path: '/ws',
+  maxPayload: 16 * 1024,
+});
 
 wss.on('connection', async (ws, req) => {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const clientIp = forwarded || req.socket.remoteAddress || 'unknown';
   let meta: ClientMeta | null = null;
+  let countedIp = false;
+
+  const releaseIpSlot = () => {
+    if (!countedIp) return;
+    countedIp = false;
+    const next = (wsCountsByIp.get(clientIp) ?? 1) - 1;
+    if (next <= 0) wsCountsByIp.delete(clientIp);
+    else wsCountsByIp.set(clientIp, next);
+  };
+
   try {
+    if (!isAllowedWsOrigin(req)) {
+      ws.close(1008, 'Forbidden origin');
+      return;
+    }
+    if (!checkRateLimit(`ws_connect:${clientIp}`, 60, 60_000)) {
+      ws.close(1008, 'Too many connections');
+      return;
+    }
+    const activeForIp = wsCountsByIp.get(clientIp) ?? 0;
+    if (activeForIp >= MAX_WS_PER_IP) {
+      ws.close(1008, 'Connection limit reached');
+      return;
+    }
+    wsCountsByIp.set(clientIp, activeForIp + 1);
+    countedIp = true;
+
     const url = new URL(req.url ?? '/ws', 'http://localhost:3000');
     const roomCode = (url.searchParams.get('room') ?? '').trim();
     const roleParam = url.searchParams.get('role') ?? 'viewer';
@@ -678,6 +765,7 @@ wss.on('connection', async (ws, req) => {
     if (!isValidRoomCode(roomCode)) {
       ws.send(JSON.stringify({ type: 'error', message: 'Invalid room code.' }));
       ws.close(1008, 'Invalid room code');
+      releaseIpSlot();
       return;
     }
 
@@ -702,6 +790,7 @@ wss.on('connection', async (ws, req) => {
     const roomInfo = await getPublicRoomInfo(roomCode);
     ws.send(JSON.stringify({ type: 'room:state', room: roomInfo }));
   } catch (err) {
+    releaseIpSlot();
     const msg = err instanceof HttpError ? err.message : 'Unable to connect to room channel.';
     try {
       ws.send(JSON.stringify({ type: 'error', message: msg }));
@@ -713,6 +802,7 @@ wss.on('connection', async (ws, req) => {
   }
 
   ws.on('close', () => {
+    releaseIpSlot();
     if (!meta) return;
     const set = roomChannels.get(meta.roomCode);
     if (set) {
@@ -722,6 +812,7 @@ wss.on('connection', async (ws, req) => {
   });
 
   ws.on('error', () => {
+    releaseIpSlot();
     if (!meta) return;
     const set = roomChannels.get(meta.roomCode);
     if (set) {
@@ -743,7 +834,7 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      app.use(express.static(distDir, { dotfiles: 'ignore' }));
       app.get(/^(?!\/api|\/ws).*/, (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
