@@ -8,7 +8,9 @@ import {
   FileText,
   Trophy,
 } from 'lucide-react';
+import { AnimeMascot } from '../components/AnimeMascot.tsx';
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
+import { AnimatedNumber } from '../components/MagicUi.tsx';
 import { PodiumView } from '../components/PodiumView.tsx';
 import { capitalize, formatDuration, resolveShareableOrigin } from '../lib/format.ts';
 import {
@@ -174,30 +176,41 @@ export function ResultsPage({ roomCode, onNavigate }: ResultsPageProps) {
         </div>
       </div>
 
-      {/* Summary Statistics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="gaming-card p-5 gaming-card-hover">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
-            Total Participants
-          </div>
-          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-            {totalParticipants}
-          </div>
+      {/* Summary Statistics + Mascot */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+        <div className="md:col-span-4">
+          <AnimeMascot
+            mood="victory"
+            size="sm"
+            compact
+            message={room.winnerName ? `Cheers to ${room.winnerName}!` : 'Great job, everyone!'}
+            className="h-full"
+          />
         </div>
-        <div className="gaming-card p-5 gaming-card-hover">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
-            Completed Games
+        <div className="md:col-span-8 grid grid-cols-3 gap-4">
+          <div className="gaming-card p-5 gaming-card-hover">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+              Total Players
+            </div>
+            <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+              <AnimatedNumber value={totalParticipants} />
+            </div>
           </div>
-          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-300">
-            {completedCount}
+          <div className="gaming-card p-5 gaming-card-hover">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+              Completed
+            </div>
+            <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-300">
+              <AnimatedNumber value={completedCount} />
+            </div>
           </div>
-        </div>
-        <div className="gaming-card p-5 gaming-card-hover">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
-            Incomplete
-          </div>
-          <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-300">
-            {incompleteCount}
+          <div className="gaming-card p-5 gaming-card-hover">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-indigo-200/70">
+              Incomplete
+            </div>
+            <div className="mt-1.5 font-mono text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-300">
+              <AnimatedNumber value={incompleteCount} />
+            </div>
           </div>
         </div>
       </div>

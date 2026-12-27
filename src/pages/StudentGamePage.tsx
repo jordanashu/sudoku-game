@@ -9,11 +9,13 @@ import {
   ShieldCheck,
   Trophy,
   Users,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
+import { AnimeMascot, type MascotMood } from '../components/AnimeMascot.tsx';
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
+import { AnimatedNumber, AnimatedProgressBar, BorderBeam } from '../components/MagicUi.tsx';
+import { SoundControlButton } from '../components/SoundControlButton.tsx';
 import { SudokuBoard } from '../components/SudokuBoard.tsx';
+import { resolveMascotMood } from '../lib/mascot.ts';
 import {
   isDuplicateFocusPair,
   isSignificantResize,
@@ -35,11 +37,19 @@ import {
 } from '../lib/fullscreen.ts';
 import { getStudentToken } from '../lib/session.ts';
 import {
+  didCompleteRowOrCol,
+  getTimerSoundCue,
+  playCorrectSound,
+  playCountdownTickSound,
   playErrorSound,
-  playPlaceSound,
+  playGameOverSound,
+  playLineCompleteSound,
   playVictorySound,
-  playWarningSound,
+  playWarning1mSound,
+  playWarning2mSound,
+  stopAllTimerSounds,
 } from '../lib/sound.ts';
+import { useSoundSettings } from '../lib/useSoundSettings.ts';
 import { useRoomSocket } from '../lib/useRoomSocket.ts';
 import type {
   LeaderboardEntry,
@@ -70,7 +80,8 @@ export function StudentGamePage({
   const [notes, setNotes] = useState<Record<number, number[]>>({});
   const [recentlyUpdatedIndex, setRecentlyUpdatedIndex] = useState<number | null>(null);
   const [lastCorrectIndex, setLastCorrectIndex] = useState<number | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const { settings: soundSettings, isMuted, setSfxEnabled, setMusicEnabled, setVolume } =
+    useSoundSettings(Boolean(room?.gameStatus === 'active' && payload?.participant.status !== 'completed'));
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [remainingMs, setRemainingMs] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -85,10 +96,48 @@ export function StudentGamePage({
     hasFullscreenFallbackAllowed(roomCode),
   );
   const [enteringFullscreen, setEnteringFullscreen] = useState(false);
+  const [transientMood, setTransientMood] = useState<MascotMood | null>(null);
+  const [mascotMessage, setMascotMessage] = useState<string | undefined>(undefined);
+  const [mascotFocusPoint, setMascotFocusPoint] = useState<{ x: number; y: number } | null>(null);
+  const mascotTimerRef = useRef<number | null>(null);
   const fullscreenSupported = isFullscreenSupported();
 
-  const warned2mRef = useRef(false);
-  const warned1mRef = useRef(false);
+  const triggerMascotMood = useCallback((mood: MascotMood, msg?: string, holdMs = 3600) => {
+    setTransientMood(mood);
+    setMascotMessage(msg);
+    if (mascotTimerRef.current !== null) {
+      window.clearTimeout(mascotTimerRef.current);
+      mascotTimerRef.current = null;
+    }
+    if (mood !== 'victory' && holdMs > 0) {
+      mascotTimerRef.current = window.setTimeout(() => {
+        setTransientMood(null);
+        setMascotMessage(undefined);
+      }, holdMs);
+    }
+  }, []);
+
+  const handleSelectCell = useCallback((idx: number) => {
+    setSelectedIndex(idx);
+    const el = document.querySelector(`[data-testid="sudoku-cell-${idx}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setMascotFocusPoint({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (mascotTimerRef.current !== null) window.clearTimeout(mascotTimerRef.current);
+    };
+  }, []);
+
+  const handleLineCompleted = useCallback(() => {
+    triggerMascotMood('line_clear', 'Whoa! Full line cleared!', 3200);
+  }, [triggerMascotMood]);
+
+  const prevRemainingSecRef = useRef<number | null>(null);
+  const endedSoundPlayedRef = useRef(false);
   const moveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const moveSeqRef = useRef(0);
   const lastRightClickAtRef = useRef(0);
@@ -161,9 +210,26 @@ export function StudentGamePage({
     },
   });
 
-  // Authoritative server-synced countdown timer + 2m / 1m warnings
+  // Authoritative server-synced countdown timer + 2m / 1m / final-10s / game-over cues
   useEffect(() => {
     if (!room) return;
+    const isCompleted = payload?.participant.status === 'completed';
+
+    if (room.gameStatus !== 'active' || isCompleted) {
+      stopAllTimerSounds();
+      if (
+        (room.gameStatus === 'ended' || room.gameStatus === 'closed') &&
+        !isCompleted &&
+        room.endedReason === 'time_expired' &&
+        !endedSoundPlayedRef.current
+      ) {
+        endedSoundPlayedRef.current = true;
+        playGameOverSound();
+      }
+      prevRemainingSecRef.current = null;
+      return;
+    }
+
     const tick = () => {
       const ms = computeRemainingMs(
         room.endTime,
@@ -172,23 +238,28 @@ export function StudentGamePage({
         clockOffsetMs,
       );
       setRemainingMs(ms);
+      const secLeft = Math.max(0, Math.ceil(ms / 1000));
+      const cue = getTimerSoundCue(prevRemainingSecRef.current, secLeft);
+      prevRemainingSecRef.current = secLeft;
 
-      if (room.gameStatus === 'active' && payload?.participant.status !== 'completed') {
-        if (ms > 0 && ms <= 120_000 && ms > 60_000 && !warned2mRef.current) {
-          warned2mRef.current = true;
-          if (soundEnabled) playWarningSound();
-        }
-        if (ms > 0 && ms <= 60_000 && !warned1mRef.current) {
-          warned1mRef.current = true;
-          if (soundEnabled) playWarningSound();
-        }
+      if (cue === '2m') {
+        playWarning2mSound();
+      } else if (cue === '1m') {
+        playWarning1mSound();
+      } else if (cue === 'tick10') {
+        playCountdownTickSound(secLeft);
+      } else if (cue === 'game_over' && !endedSoundPlayedRef.current) {
+        endedSoundPlayedRef.current = true;
+        playGameOverSound();
       }
     };
     tick();
-    if (room.gameStatus !== 'active') return;
     const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
-  }, [room, clockOffsetMs, payload?.participant.status, soundEnabled]);
+    return () => {
+      window.clearInterval(id);
+      stopAllTimerSounds();
+    };
+  }, [room, clockOffsetMs, payload?.participant.status]);
 
   const gameContainerRef = useRef<HTMLDivElement | null>(null);
   const disableRightClick = room?.disableRightClick ?? false;
@@ -589,11 +660,25 @@ export function StudentGamePage({
             }
 
             if (updated.participant.status === 'completed') {
-              if (soundEnabled) playVictorySound();
+              stopAllTimerSounds();
+              triggerMascotMood('victory', 'Amazing job! Puzzle Champion!', 0);
+              playVictorySound();
             } else if (hadWrongIncrease) {
-              if (soundEnabled) playErrorSound();
-            } else if (!resetAll && value && value > 0) {
-              if (soundEnabled) playPlaceSound();
+              triggerMascotMood('mistake', 'Almost! Double-check that square.');
+              playErrorSound();
+            } else if (!resetAll && cellIndex !== null && value && value > 0) {
+              const completedLine = didCompleteRowOrCol(
+                updated.boardState,
+                cellIndex,
+                updated.invalidIndices,
+              );
+              if (completedLine) {
+                triggerMascotMood('line_clear', 'Whoa! Full line cleared!', 3200);
+                playLineCompleteSound();
+              } else {
+                triggerMascotMood('correct', 'Great move! Keep going!');
+                playCorrectSound();
+              }
             }
           } catch {
             setError('Connection hiccup while saving move. Retrying sync...');
@@ -603,7 +688,7 @@ export function StudentGamePage({
           }
         });
     },
-    [token, room, roomCode, payload, applyServerPayload, loadState, soundEnabled],
+    [token, room, roomCode, payload, applyServerPayload, loadState, triggerMascotMood],
   );
 
   const handleEnterDigit = useCallback(
@@ -818,12 +903,15 @@ export function StudentGamePage({
           </div>
         )}
 
-        <div className="gaming-card-strong p-8 sm:p-10 text-center space-y-6">
-          <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/30 to-sky-400/30 blur-lg animate-pulse" />
-            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(99,102,241,0.75)]">
-              <Clock className="w-8 h-8" />
-            </div>
+        <div className="relative gaming-card-strong p-8 sm:p-10 text-center space-y-6">
+          <BorderBeam durationSec={12} />
+          <div className="max-w-xs mx-auto">
+            <AnimeMascot
+              mood="waiting"
+              size="sm"
+              compact
+              message="Ready when your teacher starts!"
+            />
           </div>
 
           <div>
@@ -890,9 +978,15 @@ export function StudentGamePage({
     return (
       <MotionReveal triggerKey="ended" className="max-w-xl mx-auto px-4 py-14 sm:py-20">
         <WinnerCelebration active={isCompleted} />
-        <div className="gaming-card-strong p-8 sm:p-10 text-center space-y-6">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(245,158,11,0.75)]">
-            <Trophy className="w-8 h-8" />
+        <div className="relative gaming-card-strong p-8 sm:p-10 text-center space-y-6">
+          <BorderBeam durationSec={8} />
+          <div className="max-w-sm mx-auto">
+            <AnimeMascot
+              mood={isCompleted ? 'victory' : 'idle'}
+              size="md"
+              compact
+              message={isCompleted ? 'Puzzle Champion! Awesome win!' : 'Great match! Ready for the podium?'}
+            />
           </div>
           <div>
             <p className="text-sm font-bold text-violet-600 dark:text-sky-300">
@@ -1069,8 +1163,8 @@ export function StudentGamePage({
     <MotionReveal
       triggerKey="active"
       className={`max-w-6xl mx-auto px-3 sm:px-6 ${
-        isFullscreen ? 'py-3 sm:py-5' : 'py-5 sm:py-8'
-      } space-y-5`}
+        isFullscreen ? 'py-2.5 sm:py-4' : 'py-3 sm:py-5'
+      } space-y-4`}
     >
       <div
         ref={gameContainerRef}
@@ -1081,11 +1175,12 @@ export function StudentGamePage({
       >
       <WinnerCelebration active={isCompleted} />
 
-      {/* Sleek Frosted Game HUD */}
-      <div className="gaming-card p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
+      {/* Sleek Frosted Anime HUD */}
+      <div className="relative z-20 gaming-card p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
+        <BorderBeam durationSec={14} />
         <div className="min-w-0">
-          <div className="text-xs font-bold text-violet-600 dark:text-sky-300 truncate">
-            {room.gameTitle} • Room {room.roomCode} • {capitalize(room.difficulty)}
+          <div className="text-xs font-bold text-violet-600 dark:text-cyan-300 truncate">
+            {room.gameTitle} · Room {room.roomCode} · {capitalize(room.difficulty)}
           </div>
           <div className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white truncate">
             {payload.participant.studentName}
@@ -1098,7 +1193,7 @@ export function StudentGamePage({
               Score
             </div>
             <div className="font-mono text-2xl font-extrabold tabular-nums gaming-glow-text">
-              {payload.score}
+              <AnimatedNumber value={payload.score} />
             </div>
           </div>
 
@@ -1151,14 +1246,13 @@ export function StudentGamePage({
             </button>
           )}
 
-          <button
-            type="button"
-            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="gaming-btn-secondary p-2.5 rounded-xl"
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          </button>
+          <SoundControlButton
+            settings={soundSettings}
+            isMuted={isMuted}
+            onSetSfxEnabled={setSfxEnabled}
+            onSetMusicEnabled={setMusicEnabled}
+            onSetVolume={setVolume}
+          />
         </div>
       </div>
 
@@ -1305,15 +1399,30 @@ export function StudentGamePage({
         </div>
       )}
 
-      {/* Main Split: Sudoku Board + Side Progress/Leaderboard */}
+      {/* Main Split: Sudoku Board + Mascot & Side Progress/Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8">
+        <div className="lg:col-span-8 space-y-4">
+          <div className="lg:hidden">
+            <AnimeMascot
+              mood={resolveMascotMood({
+                transientMood,
+                isCompleted,
+                isPaused,
+                isTimedMode: room.durationSeconds > 0,
+                remainingSec: Math.ceil(remainingMs / 1000),
+              })}
+              message={transientMood ? mascotMessage : undefined}
+              focusPoint={mascotFocusPoint}
+              size="sm"
+              compact
+            />
+          </div>
           <SudokuBoard
             puzzle={payload.puzzle}
             boardState={boardState}
             invalidIndices={invalidIndices}
             selectedIndex={selectedIndex}
-            onSelectIndex={setSelectedIndex}
+            onSelectIndex={handleSelectCell}
             onEnterDigit={handleEnterDigit}
             onErase={handleErase}
             onReset={() => setConfirmReset(true)}
@@ -1323,10 +1432,26 @@ export function StudentGamePage({
             disabled={isPaused || isCompleted || isEnded || needsFullscreenReturn}
             recentlyUpdatedIndex={recentlyUpdatedIndex}
             lastCorrectIndex={lastCorrectIndex}
+            onLineCompleted={handleLineCompleted}
           />
         </div>
 
         <aside className="lg:col-span-4 space-y-5">
+          <div className="hidden lg:block">
+            <AnimeMascot
+              mood={resolveMascotMood({
+                transientMood,
+                isCompleted,
+                isPaused,
+                isTimedMode: room.durationSeconds > 0,
+                remainingSec: Math.ceil(remainingMs / 1000),
+              })}
+              message={transientMood ? mascotMessage : undefined}
+              focusPoint={mascotFocusPoint}
+              size="lg"
+            />
+          </div>
+
           {/* Progress Summary */}
           <div className="gaming-card p-5 space-y-4">
             <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
@@ -1337,14 +1462,11 @@ export function StudentGamePage({
                 <span>
                   {payload.correctEntries} of {payload.totalEditable} cells correct
                 </span>
-                <span className="text-violet-600 dark:text-sky-300">{progressPct}%</span>
+                <span className="text-violet-600 dark:text-cyan-300">
+                  <AnimatedNumber value={`${progressPct}%`} />
+                </span>
               </div>
-              <div className="h-3 rounded-full bg-indigo-100 dark:bg-white/[0.08] overflow-hidden p-0.5">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet-500 via-indigo-500 to-sky-400 transition-all duration-500 ease-out shadow-[0_0_12px_rgba(99,102,241,0.65)]"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+              <AnimatedProgressBar percent={progressPct} tone={isCompleted ? 'emerald' : 'pastel'} />
             </div>
             <div className="grid grid-cols-3 gap-2 pt-3 text-center border-t border-indigo-200/60 dark:border-white/[0.08]">
               <div>

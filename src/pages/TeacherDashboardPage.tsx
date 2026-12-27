@@ -14,8 +14,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ActivityAlertToast, type ActivityAlertItem } from '../components/ActivityAlertToast.tsx';
+import { AnimeMascot } from '../components/AnimeMascot.tsx';
 import { AntiCheatMonitor } from '../components/AntiCheatMonitor.tsx';
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
+import { AnimatedNumber, BorderBeam } from '../components/MagicUi.tsx';
 import { PodiumView } from '../components/PodiumView.tsx';
 import { QrCodeCanvas } from '../components/QrCodeCanvas.tsx';
 import { summarizeParticipantActivity, type ParticipantActivitySummary } from '../lib/activity.ts';
@@ -583,7 +585,8 @@ export function TeacherDashboardPage({
 
       {/* Room Code + Share + QR Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-8 gaming-card-strong p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="relative lg:col-span-8 gaming-card-strong p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <BorderBeam durationSec={12} />
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="min-w-0">
               <span className="text-xs font-extrabold uppercase tracking-[0.16em] text-violet-600 dark:text-sky-300">
@@ -675,8 +678,8 @@ export function TeacherDashboardPage({
 
         {/* Pure white padded frame guarantees reliable camera scanning in dark mode */}
         <div className="lg:col-span-4 gaming-card-strong p-6 flex flex-col items-center justify-center gap-3.5 text-center">
-          <div className="bg-white p-3 rounded-2xl shadow-[0_8px_28px_-8px_rgba(99,102,241,0.45)] ring-2 ring-indigo-300/40">
-            <QrCodeCanvas value={joinUrl} size={160} />
+          <div className="bg-white p-3 rounded-2xl shadow-[0_8px_28px_-8px_rgba(124,58,237,0.45)] ring-2 ring-violet-300/50">
+            <QrCodeCanvas value={joinUrl} size={156} />
           </div>
           <div>
             <div className="font-display font-extrabold text-sm text-slate-900 dark:text-white">
@@ -686,6 +689,19 @@ export function TeacherDashboardPage({
               Students scan with any phone or tablet camera
             </div>
           </div>
+          <AnimeMascot
+            mood={room.completedCount > 0 && room.gameStatus === 'ended' ? 'victory' : 'waiting'}
+            size="sm"
+            compact
+            message={
+              room.gameStatus === 'waiting'
+                ? 'Ready to launch the class challenge!'
+                : room.gameStatus === 'active'
+                  ? 'Live match running smoothly!'
+                  : 'Great match! Check the podium below.'
+            }
+            className="w-full text-left"
+          />
         </div>
       </div>
 
@@ -705,7 +721,7 @@ export function TeacherDashboardPage({
               {kpi.label}
             </div>
             <div className={`mt-1.5 font-mono text-3xl font-extrabold tabular-nums ${kpi.tone}`}>
-              {kpi.value}
+              <AnimatedNumber value={kpi.value} />
             </div>
             <div className="text-xs font-medium text-slate-500 dark:text-indigo-200/65 mt-1">
               {kpi.note}

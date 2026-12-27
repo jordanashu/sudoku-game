@@ -19,37 +19,37 @@
 }
 
 /* =====================================================================
- * Premium Aesthetic Sudoku Gaming Theme — Shared Surface & Control Tokens
+ * Anime-Inspired Pastel Lavender, Purple, Blue & Cyan Design Tokens
  * ===================================================================== */
 @layer components {
   .gaming-card {
-    @apply rounded-2xl border border-indigo-200/80 dark:border-white/[0.12]
-           bg-white/85 dark:bg-[#13102b]/75 backdrop-blur-xl
-           shadow-[0_10px_40px_-15px_rgba(79,70,229,0.20)]
-           dark:shadow-[0_18px_50px_-20px_rgba(0,0,0,0.65)];
+    @apply rounded-2xl border border-violet-200/80 dark:border-violet-300/[0.15]
+           bg-white/85 dark:bg-[#161238]/76 backdrop-blur-xl
+           shadow-[0_12px_38px_-16px_rgba(124,58,237,0.22)]
+           dark:shadow-[0_18px_52px_-20px_rgba(0,0,0,0.68)];
   }
 
   .gaming-card-strong {
-    @apply rounded-3xl border border-indigo-200/90 dark:border-violet-400/[0.22]
-           bg-white/90 dark:bg-[#141130]/85 backdrop-blur-2xl
-           shadow-[0_20px_60px_-20px_rgba(79,70,229,0.28)]
-           dark:shadow-[0_24px_70px_-20px_rgba(12,8,40,0.85),inset_0_1px_0_rgba(255,255,255,0.08)];
+    @apply rounded-3xl border border-violet-200/90 dark:border-violet-300/[0.22]
+           bg-white/90 dark:bg-[#17123b]/85 backdrop-blur-2xl
+           shadow-[0_20px_60px_-22px_rgba(124,58,237,0.28)]
+           dark:shadow-[0_24px_70px_-22px_rgba(10,6,36,0.86),inset_0_1px_0_rgba(255,255,255,0.08)];
   }
 
   .gaming-card-hover {
     @apply transition-all duration-300 ease-out
            hover:-translate-y-1
-           hover:border-indigo-400/70 dark:hover:border-violet-400/45
-           hover:shadow-[0_18px_45px_-16px_rgba(99,102,241,0.38)]
-           dark:hover:shadow-[0_22px_55px_-18px_rgba(99,102,241,0.35)];
+           hover:border-violet-400/75 dark:hover:border-cyan-300/45
+           hover:shadow-[0_18px_46px_-16px_rgba(139,92,246,0.34)]
+           dark:hover:shadow-[0_22px_56px_-18px_rgba(103,232,249,0.28)];
   }
 
   .gaming-btn-primary {
     @apply relative inline-flex items-center justify-center gap-2 font-bold text-white
-           bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500
-           hover:from-violet-500 hover:via-indigo-500 hover:to-sky-400
-           shadow-[0_10px_28px_-8px_rgba(99,102,241,0.65)]
-           hover:shadow-[0_14px_34px_-8px_rgba(56,189,248,0.6)]
+           bg-gradient-to-r from-violet-500 via-indigo-500 to-cyan-500
+           hover:from-violet-400 hover:via-indigo-400 hover:to-cyan-400
+           shadow-[0_10px_28px_-8px_rgba(124,58,237,0.62)]
+           hover:shadow-[0_14px_34px_-8px_rgba(34,211,238,0.58)]
            hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]
            transition-all duration-200 ease-out
            disabled:opacity-55 disabled:pointer-events-none;
@@ -57,11 +57,11 @@
 
   .gaming-btn-secondary {
     @apply inline-flex items-center justify-center gap-2 font-bold
-           border border-indigo-200 dark:border-white/[0.16]
-           bg-white/85 dark:bg-white/[0.06]
+           border border-violet-200 dark:border-violet-200/[0.18]
+           bg-white/88 dark:bg-white/[0.07]
            text-indigo-950 dark:text-slate-100
-           hover:bg-indigo-50 dark:hover:bg-white/[0.12]
-           hover:border-indigo-300 dark:hover:border-violet-400/40
+           hover:bg-violet-50 dark:hover:bg-white/[0.13]
+           hover:border-violet-300 dark:hover:border-cyan-300/45
            hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]
            transition-all duration-200 ease-out backdrop-blur-md
            disabled:opacity-55 disabled:pointer-events-none;
@@ -69,60 +69,73 @@
 
   .gaming-btn-emerald {
     @apply inline-flex items-center justify-center gap-2 font-bold text-white
-           bg-gradient-to-r from-emerald-600 to-teal-500
-           hover:from-emerald-500 hover:to-teal-400
-           shadow-[0_10px_24px_-8px_rgba(16,185,129,0.55)]
+           bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500
+           hover:from-emerald-400 hover:via-teal-400 hover:to-cyan-400
+           shadow-[0_10px_24px_-8px_rgba(20,184,166,0.58)]
            hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]
            transition-all duration-200 ease-out
            disabled:opacity-55 disabled:pointer-events-none;
   }
 
   .gaming-input {
-    @apply w-full rounded-xl border border-indigo-200 dark:border-white/[0.14]
-           bg-white/90 dark:bg-[#0c0a21]/80
+    @apply w-full rounded-xl border border-violet-200 dark:border-violet-200/[0.16]
+           bg-white/92 dark:bg-[#0e0b27]/85
            px-4 py-2.5 text-slate-900 dark:text-slate-50
-           placeholder:text-slate-400 dark:placeholder:text-indigo-300/40
+           placeholder:text-slate-400 dark:placeholder:text-indigo-200/45
            font-medium transition-all duration-200
-           focus:outline-none focus:ring-2 focus:ring-violet-500/70 focus:border-violet-500;
+           focus:outline-none focus:ring-2 focus:ring-violet-400/75 focus:border-violet-400;
   }
 
   .gaming-glow-text {
-    @apply bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500
-           dark:from-violet-300 dark:via-indigo-200 dark:to-sky-300
+    @apply bg-gradient-to-r from-violet-600 via-blue-500 to-cyan-500
+           dark:from-violet-300 dark:via-blue-200 dark:to-cyan-300
            bg-clip-text text-transparent;
   }
 
   .gaming-loader-ring {
-    @apply w-10 h-10 rounded-full border-[3px] border-indigo-500/25 border-t-violet-500 border-r-sky-400 animate-spin;
+    @apply w-10 h-10 rounded-full border-[3px] border-violet-400/25 border-t-violet-400 border-r-cyan-300 animate-spin;
   }
 }
 
 /* =====================================================================
- * Animated Sudoku Background Graphics & Gameplay Micro-Animations
+ * Magic UI Border Beam, Shimmer & Ambient Pastel Keyframes
  * GPU-accelerated transform/opacity only; respects prefers-reduced-motion
  * ===================================================================== */
-.sudoku-cell-pop {
-  animation: cellPop 180ms cubic-bezier(0.16, 1, 0.3, 1);
+.magic-border-beam {
+  animation: magicBeamSpin linear infinite;
+  will-change: transform;
 }
 
-@keyframes cellPop {
+@keyframes magicBeamSpin {
   0% {
-    transform: scale(0.84);
-    opacity: 0.7;
+    transform: rotate(0deg);
   }
   100% {
-    transform: scale(1);
-    opacity: 1;
+    transform: rotate(360deg);
+  }
+}
+
+.magic-shimmer {
+  animation: magicShimmer 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes magicShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
   }
 }
 
 .sudoku-bg-drift {
-  animation: bgDrift 20s ease-in-out infinite alternate;
+  animation: bgDrift 22s ease-in-out infinite alternate;
   will-change: transform;
 }
 
 .sudoku-bg-drift-alt {
-  animation: bgDriftAlt 26s ease-in-out infinite alternate;
+  animation: bgDriftAlt 28s ease-in-out infinite alternate;
   will-change: transform;
 }
 
@@ -131,63 +144,16 @@
     transform: translate3d(-3%, -2%, 0) scale(1);
   }
   100% {
-    transform: translate3d(4%, 3%, 0) scale(1.08);
+    transform: translate3d(4%, 3%, 0) scale(1.07);
   }
 }
 
 @keyframes bgDriftAlt {
   0% {
-    transform: translate3d(3%, 2%, 0) scale(1.06);
+    transform: translate3d(3%, 2%, 0) scale(1.05);
   }
   100% {
     transform: translate3d(-4%, -3%, 0) scale(0.98);
-  }
-}
-
-.sudoku-float {
-  animation: sudokuFloat var(--float-duration, 16s) ease-in-out var(--float-delay, 0s) infinite;
-  will-change: transform, opacity;
-}
-
-.sudoku-float-slow {
-  animation: sudokuFloatSlow var(--float-duration, 24s) ease-in-out var(--float-delay, 0s) infinite;
-  will-change: transform, opacity;
-}
-
-@keyframes sudokuFloat {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(var(--base-rot, 0deg));
-  }
-  33% {
-    transform: translate3d(10px, -18px, 0) rotate(calc(var(--base-rot, 0deg) + 5deg));
-  }
-  66% {
-    transform: translate3d(-12px, -8px, 0) rotate(calc(var(--base-rot, 0deg) - 4deg));
-  }
-}
-
-@keyframes sudokuFloatSlow {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1) rotate(var(--base-rot, 0deg));
-  }
-  50% {
-    transform: translate3d(-16px, -24px, 0) scale(1.05) rotate(calc(var(--base-rot, 0deg) + 8deg));
-  }
-}
-
-.sudoku-grid-pulse {
-  animation: gridPulse 9s ease-in-out infinite;
-  will-change: opacity, transform;
-}
-
-@keyframes gridPulse {
-  0%, 100% {
-    opacity: 0.45;
-    transform: rotate(-8deg) scale(1);
-  }
-  50% {
-    opacity: 0.72;
-    transform: rotate(-6.5deg) scale(1.03);
   }
 }
 
@@ -201,33 +167,31 @@
     filter: drop-shadow(0 0 0 rgba(244, 63, 94, 0));
   }
   50% {
-    opacity: 0.85;
-    filter: drop-shadow(0 0 14px rgba(244, 63, 94, 0.7));
+    opacity: 0.88;
+    filter: drop-shadow(0 0 14px rgba(244, 63, 94, 0.72));
   }
 }
 
 .sudoku-line-complete {
-  box-shadow: inset 0 0 14px rgba(16, 185, 129, 0.24);
-  animation: lineCompleteFlash 700ms ease-out;
+  box-shadow: inset 0 0 14px rgba(52, 211, 153, 0.25);
+  animation: lineCompleteFlash 680ms ease-out;
 }
 
 @keyframes lineCompleteFlash {
   0% {
-    background-color: rgba(16, 185, 129, 0.34);
-    box-shadow: inset 0 0 22px rgba(52, 211, 153, 0.45);
+    background-color: rgba(103, 232, 249, 0.36);
+    box-shadow: inset 0 0 22px rgba(52, 211, 153, 0.48);
   }
   100% {
-    box-shadow: inset 0 0 14px rgba(16, 185, 129, 0.24);
+    box-shadow: inset 0 0 14px rgba(52, 211, 153, 0.25);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sudoku-cell-pop,
+  .magic-border-beam,
+  .magic-shimmer,
   .sudoku-bg-drift,
   .sudoku-bg-drift-alt,
-  .sudoku-float,
-  .sudoku-float-slow,
-  .sudoku-grid-pulse,
   .gaming-timer-glow,
   .sudoku-line-complete {
     animation: none !important;

@@ -9,13 +9,14 @@ import {
   RotateCcw,
   Settings2,
   Sparkles,
-  Trophy,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
+import { AnimeMascot, type MascotMood } from '../components/AnimeMascot.tsx';
 import { MotionReveal, WinnerCelebration } from '../components/GameMotion.tsx';
+import { AnimatedNumber, AnimatedProgressBar, BorderBeam } from '../components/MagicUi.tsx';
+import { SoundControlButton } from '../components/SoundControlButton.tsx';
 import { SudokuBoard } from '../components/SudokuBoard.tsx';
 import { capitalize, formatDuration } from '../lib/format.ts';
+import { resolveMascotMood } from '../lib/mascot.ts';
 import {
   SOLO_DIFFICULTY_META,
   SOLO_TIMER_CHOICES,
@@ -32,11 +33,19 @@ import {
   type SoloTimerOption,
 } from '../lib/solo.ts';
 import {
+  didCompleteRowOrCol,
+  getTimerSoundCue,
+  playCorrectSound,
+  playCountdownTickSound,
   playErrorSound,
-  playPlaceSound,
+  playGameOverSound,
+  playLineCompleteSound,
   playVictorySound,
-  playWarningSound,
+  playWarning1mSound,
+  playWarning2mSound,
+  stopAllTimerSounds,
 } from '../lib/sound.ts';
+import { useSoundSettings } from '../lib/useSoundSettings.ts';
 import { evaluateBoard, type Difficulty } from '../lib/sudoku.ts';
 
 interface SoloGamePageProps {
@@ -61,12 +70,51 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
   const [notesMode, setNotesMode] = useState(false);
   const [recentlyUpdatedIndex, setRecentlyUpdatedIndex] = useState<number | null>(null);
   const [lastCorrectIndex, setLastCorrectIndex] = useState<number | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const { settings: soundSettings, isMuted, setSfxEnabled, setMusicEnabled, setVolume } =
+    useSoundSettings(Boolean(game && game.status === 'playing'));
   const [confirmReset, setConfirmReset] = useState(false);
   const [isNewBest, setIsNewBest] = useState(false);
+  const [transientMood, setTransientMood] = useState<MascotMood | null>(null);
+  const [mascotMessage, setMascotMessage] = useState<string | undefined>(undefined);
+  const [mascotFocusPoint, setMascotFocusPoint] = useState<{ x: number; y: number } | null>(null);
 
-  const warned1mRef = useRef(false);
+  const prevRemainingSecRef = useRef<number | null>(null);
   const recordedIdRef = useRef<string | null>(null);
+  const mascotTimerRef = useRef<number | null>(null);
+
+  const triggerMascotMood = useCallback((mood: MascotMood, msg?: string, holdMs = 3600) => {
+    setTransientMood(mood);
+    setMascotMessage(msg);
+    if (mascotTimerRef.current !== null) {
+      window.clearTimeout(mascotTimerRef.current);
+      mascotTimerRef.current = null;
+    }
+    if (mood !== 'victory' && holdMs > 0) {
+      mascotTimerRef.current = window.setTimeout(() => {
+        setTransientMood(null);
+        setMascotMessage(undefined);
+      }, holdMs);
+    }
+  }, []);
+
+  const handleSelectCell = useCallback((idx: number) => {
+    setSelectedIndex(idx);
+    const el = document.querySelector(`[data-testid="sudoku-cell-${idx}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setMascotFocusPoint({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (mascotTimerRef.current !== null) window.clearTimeout(mascotTimerRef.current);
+    };
+  }, []);
+
+  const handleLineCompleted = useCallback(() => {
+    triggerMascotMood('line_clear', 'Whoa! Full line cleared!', 3200);
+  }, [triggerMascotMood]);
 
   // Persist active/finished solo game state locally
   useEffect(() => {
@@ -75,29 +123,43 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
     setSavedGame(game);
   }, [game]);
 
-  // Independent local timer (pauses cleanly when tab is hidden)
+  // Independent local timer + 2m / 1m / final-10s / game-over cues
   useEffect(() => {
-    if (!game || game.status !== 'playing') return;
+    if (!game || game.status !== 'playing') {
+      stopAllTimerSounds();
+      prevRemainingSecRef.current = null;
+      return;
+    }
+    if (game.durationSeconds > 0 && prevRemainingSecRef.current === null) {
+      prevRemainingSecRef.current = Math.max(0, game.durationSeconds - game.elapsedSec);
+    }
+
     const id = window.setInterval(() => {
       if (document.hidden) return;
       setGame((prev) => {
         if (!prev || prev.status !== 'playing') return prev;
         const nextElapsed = prev.elapsedSec + 1;
         if (prev.durationSeconds > 0) {
-          const left = prev.durationSeconds - nextElapsed;
-          if (left === 60 && !warned1mRef.current) {
-            warned1mRef.current = true;
-            if (soundEnabled) playWarningSound();
-          }
+          const left = Math.max(0, prev.durationSeconds - nextElapsed);
+          const cue = getTimerSoundCue(prevRemainingSecRef.current, left);
+          prevRemainingSecRef.current = left;
+          if (cue === '2m') playWarning2mSound();
+          else if (cue === '1m') playWarning1mSound();
+          else if (cue === 'tick10') playCountdownTickSound(left);
+          else if (cue === 'game_over') playGameOverSound();
           if (left <= 0) {
+            stopAllTimerSounds();
             return { ...prev, elapsedSec: prev.durationSeconds, status: 'time_up' };
           }
         }
         return { ...prev, elapsedSec: nextElapsed };
       });
     }, 1000);
-    return () => window.clearInterval(id);
-  }, [game?.id, game?.status, soundEnabled]);
+    return () => {
+      window.clearInterval(id);
+      stopAllTimerSounds();
+    };
+  }, [game?.id, game?.status]);
 
   const evaluation = useMemo(() => {
     if (!game) return null;
@@ -106,7 +168,8 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
 
   const handleStartNewGame = useCallback(
     (diff: Difficulty = difficulty, mins: SoloTimerOption = timerMinutes, name: string = playerName) => {
-      warned1mRef.current = false;
+      stopAllTimerSounds();
+      prevRemainingSecRef.current = null;
       recordedIdRef.current = null;
       setIsNewBest(false);
       setSelectedIndex(null);
@@ -161,7 +224,9 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
       setRecentlyUpdatedIndex(selectedIndex);
 
       if (result.justCompleted) {
+        stopAllTimerSounds();
         setLastCorrectIndex(selectedIndex);
+        triggerMascotMood('victory', 'Congratulations! Puzzle solved!', 0);
         if (recordedIdRef.current !== result.next.id) {
           recordedIdRef.current = result.next.id;
           const recorded = recordSoloCompletion(
@@ -171,18 +236,26 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
           setStats(recorded.stats);
           setIsNewBest(recorded.isNewBest);
         }
-        if (soundEnabled) playVictorySound();
+        playVictorySound();
       } else if (result.wasMistake) {
         setLastCorrectIndex(null);
-        if (soundEnabled) playErrorSound();
+        triggerMascotMood('mistake', 'Almost! Double-check that square.');
+        playErrorSound();
       } else if (result.wasCorrect) {
         setLastCorrectIndex(selectedIndex);
-        if (soundEnabled) playPlaceSound();
+        const completedLine = didCompleteRowOrCol(result.next.boardState, selectedIndex);
+        if (completedLine) {
+          triggerMascotMood('line_clear', 'Whoa! Full line cleared!', 3200);
+          playLineCompleteSound();
+        } else {
+          triggerMascotMood('correct', 'Awesome move! Keep going!');
+          playCorrectSound();
+        }
       } else {
         setLastCorrectIndex(null);
       }
     },
-    [game, selectedIndex, notesMode, soundEnabled],
+    [game, selectedIndex, notesMode, triggerMascotMood],
   );
 
   const handleErase = useCallback(() => {
@@ -285,7 +358,17 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
           </div>
         )}
 
-        <div className="mt-6 gaming-card-strong p-6 sm:p-8 space-y-7">
+        <div className="mt-6">
+          <AnimeMascot
+            mood="idle"
+            size="sm"
+            compact
+            message="Choose your difficulty and let’s practice!"
+          />
+        </div>
+
+        <div className="relative mt-5 gaming-card-strong p-6 sm:p-8 space-y-7">
+          <BorderBeam durationSec={13} />
           {/* Difficulty Selector */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -407,16 +490,16 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
         <WinnerCelebration active={won} />
         <div
           data-testid="solo-results-card"
-          className="gaming-card-strong p-8 sm:p-10 text-center space-y-6"
+          className="relative gaming-card-strong p-8 sm:p-10 text-center space-y-6"
         >
-          <div
-            className={`w-16 h-16 mx-auto rounded-2xl text-white flex items-center justify-center shadow-lg ${
-              won
-                ? 'bg-gradient-to-br from-emerald-400 to-teal-500 shadow-[0_12px_32px_-8px_rgba(16,185,129,0.75)]'
-                : 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-[0_12px_32px_-8px_rgba(245,158,11,0.75)]'
-            }`}
-          >
-            {won ? <Trophy className="w-8 h-8" /> : <Clock className="w-8 h-8" />}
+          <BorderBeam durationSec={8} />
+          <div className="max-w-sm mx-auto">
+            <AnimeMascot
+              mood={won ? 'victory' : 'idle'}
+              size="md"
+              compact
+              message={won ? 'Amazing job! New puzzle solved!' : 'Nice session! Ready for another round?'}
+            />
           </div>
 
           <div className="space-y-2">
@@ -424,7 +507,7 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
               Solo Practice • {capitalize(game.difficulty)}
               {game.durationSeconds > 0 ? ` • ${game.timerMinutes} min` : ' • Unlimited'}
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white [text-wrap:balance]">
               {won
                 ? game.playerName
                   ? `Congratulations, ${game.playerName}!`
@@ -509,18 +592,26 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
     evaluation && evaluation.totalEditable > 0
       ? Math.round((evaluation.correctEntries / evaluation.totalEditable) * 100)
       : 0;
+  const effectiveMascotMood = resolveMascotMood({
+    transientMood,
+    isCompleted: false,
+    isTimedMode: game.durationSeconds > 0,
+    remainingSec,
+  });
+  const effectiveMascotMessage = transientMood ? mascotMessage : undefined;
 
   return (
     <MotionReveal
       triggerKey="solo-active"
-      className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-5"
+      className="max-w-6xl mx-auto px-3 sm:px-6 py-3 sm:py-5 space-y-4"
     >
-      {/* Sleek Solo HUD */}
-      <div className="gaming-card p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
+      {/* Sleek Solo Anime HUD */}
+      <div className="relative z-20 gaming-card p-4 sm:px-6 flex flex-wrap items-center justify-between gap-4">
+        <BorderBeam durationSec={14} />
         <div className="min-w-0">
-          <div className="text-xs font-bold text-emerald-600 dark:text-emerald-300 truncate">
-            Solo Practice • {capitalize(game.difficulty)}
-            {game.durationSeconds > 0 ? ` • ${game.timerMinutes} min` : ' • Unlimited'}
+          <div className="text-xs font-bold text-emerald-600 dark:text-cyan-300 truncate">
+            Solo Practice · {capitalize(game.difficulty)}
+            {game.durationSeconds > 0 ? ` · ${game.timerMinutes} min` : ' · Unlimited'}
           </div>
           <div className="font-display text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white truncate">
             {game.playerName || 'Independent Player'}
@@ -533,7 +624,7 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
               Score
             </div>
             <div className="font-mono text-2xl font-extrabold tabular-nums gaming-glow-text">
-              {evaluation?.score ?? 0}
+              <AnimatedNumber value={evaluation?.score ?? 0} />
             </div>
           </div>
 
@@ -577,14 +668,13 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="gaming-btn-secondary p-2.5 rounded-xl"
-          >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          </button>
+          <SoundControlButton
+            settings={soundSettings}
+            isMuted={isMuted}
+            onSetSfxEnabled={setSfxEnabled}
+            onSetMusicEnabled={setMusicEnabled}
+            onSetVolume={setVolume}
+          />
 
           <button
             type="button"
@@ -631,15 +721,24 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
         </div>
       )}
 
-      {/* Main Split: Sudoku Board + Solo Progress Panel (NO Leaderboard) */}
+      {/* Main Split: Sudoku Board + Mascot & Solo Progress Panel (NO Leaderboard) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8" data-testid="solo-game-interface">
+        <div className="lg:col-span-8 space-y-4" data-testid="solo-game-interface">
+          <div className="lg:hidden">
+            <AnimeMascot
+              mood={effectiveMascotMood}
+              message={effectiveMascotMessage}
+              focusPoint={mascotFocusPoint}
+              size="sm"
+              compact
+            />
+          </div>
           <SudokuBoard
             puzzle={game.puzzle}
             boardState={game.boardState}
             invalidIndices={evaluation?.invalidIndices ?? []}
             selectedIndex={selectedIndex}
-            onSelectIndex={setSelectedIndex}
+            onSelectIndex={handleSelectCell}
             onEnterDigit={handleEnterDigit}
             onErase={handleErase}
             onReset={() => setConfirmReset(true)}
@@ -649,10 +748,20 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
             disabled={false}
             recentlyUpdatedIndex={recentlyUpdatedIndex}
             lastCorrectIndex={lastCorrectIndex}
+            onLineCompleted={handleLineCompleted}
           />
         </div>
 
         <aside className="lg:col-span-4 space-y-5">
+          <div className="hidden lg:block">
+            <AnimeMascot
+              mood={effectiveMascotMood}
+              message={effectiveMascotMessage}
+              focusPoint={mascotFocusPoint}
+              size="lg"
+            />
+          </div>
+
           <div className="gaming-card p-5 space-y-4">
             <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
               Your Progress
@@ -662,14 +771,11 @@ export function SoloGamePage({ onNavigate }: SoloGamePageProps) {
                 <span>
                   {evaluation?.correctEntries ?? 0} of {evaluation?.totalEditable ?? 0} cells correct
                 </span>
-                <span className="text-violet-600 dark:text-sky-300">{progressPct}%</span>
+                <span className="text-violet-600 dark:text-cyan-300">
+                  <AnimatedNumber value={`${progressPct}%`} />
+                </span>
               </div>
-              <div className="h-3 rounded-full bg-indigo-100 dark:bg-white/[0.08] overflow-hidden p-0.5">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-sky-400 to-violet-500 transition-all duration-500 ease-out shadow-[0_0_12px_rgba(56,189,248,0.6)]"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+              <AnimatedProgressBar percent={progressPct} tone="pastel" />
             </div>
             <div className="grid grid-cols-3 gap-2 pt-3 text-center border-t border-indigo-200/60 dark:border-white/[0.08]">
               <div>

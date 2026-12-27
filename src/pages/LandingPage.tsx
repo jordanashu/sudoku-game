@@ -12,8 +12,10 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
+import { AnimeMascot } from '../components/AnimeMascot.tsx';
 import { MotionReveal } from '../components/GameMotion.tsx';
 import { HowToPlayCard, HowToPlayModal } from '../components/HowToPlaySudoku.tsx';
+import { BorderBeam } from '../components/MagicUi.tsx';
 
 interface LandingPageProps {
   onNavigate: (path: string) => void;
@@ -203,24 +205,25 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               />
 
               <div className="relative gaming-card-strong p-5 sm:p-6 space-y-4">
+                <BorderBeam durationSec={11} />
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-extrabold uppercase tracking-wider text-violet-600 dark:text-sky-300">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-violet-600 dark:text-cyan-300">
                       Live Match Preview
                     </div>
                     <div className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
                       Room #482915 · Medium
                     </div>
                   </div>
-                  <div className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600/15 to-sky-500/15 dark:from-violet-500/25 dark:to-sky-500/20 border border-indigo-300/60 dark:border-violet-400/30 font-mono text-sm font-extrabold tabular-nums text-indigo-800 dark:text-sky-200">
+                  <div className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-400/20 to-cyan-400/20 border border-violet-300/60 dark:border-cyan-300/35 font-mono text-sm font-extrabold tabular-nums text-indigo-800 dark:text-cyan-200">
                     08:42
                   </div>
                 </div>
 
-                {/* Stylized 9x9 glowing showcase grid */}
+                {/* Rounded pastel 9x9 showcase grid matching redesigned gameplay */}
                 <div
                   aria-label="Preview of multiplayer Sudoku grid highlighting matching number 7"
-                  className="grid grid-cols-9 rounded-2xl overflow-hidden border-2 border-indigo-500/60 dark:border-violet-400/50 bg-white/95 dark:bg-[#0d0b24]/95 shadow-[0_0_32px_-8px_rgba(99,102,241,0.55)] select-none"
+                  className="grid grid-cols-9 gap-[3px] p-2 rounded-2xl bg-violet-200/50 dark:bg-white/[0.06] border border-violet-300/60 dark:border-violet-300/25 select-none"
                 >
                   {PREVIEW_CELLS.map((val, idx) => {
                     const row = Math.floor(idx / 9);
@@ -228,32 +231,20 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                     const isSelected = idx === PREVIEW_SELECTED;
                     const isMatch = val === 7 && !isSelected;
                     const isCross = !isSelected && (row === 0 || col === 4);
-                    const rightBorder =
-                      col === 2 || col === 5
-                        ? 'border-r-2 border-r-indigo-500/60 dark:border-r-violet-400/55'
-                        : col === 8
-                          ? ''
-                          : 'border-r border-r-indigo-200/70 dark:border-r-white/[0.08]';
-                    const bottomBorder =
-                      row === 2 || row === 5
-                        ? 'border-b-2 border-b-indigo-500/60 dark:border-b-violet-400/55'
-                        : row === 8
-                          ? ''
-                          : 'border-b border-b-indigo-200/70 dark:border-b-white/[0.08]';
 
-                    let bg = '';
+                    let bg = 'bg-white/95 dark:bg-[#120e2e]/90';
                     if (isSelected) {
-                      bg = 'bg-violet-500/25 dark:bg-violet-500/35 ring-2 ring-inset ring-sky-400';
+                      bg = 'bg-gradient-to-br from-violet-200 to-cyan-100 dark:from-violet-500/55 dark:to-cyan-500/45 ring-2 ring-violet-500 dark:ring-cyan-300 z-10';
                     } else if (isMatch) {
-                      bg = 'bg-indigo-500/18 dark:bg-sky-400/22';
+                      bg = 'bg-cyan-100/95 dark:bg-cyan-400/28 ring-1 ring-cyan-400/60';
                     } else if (isCross) {
-                      bg = 'bg-emerald-500/[0.10] dark:bg-emerald-400/[0.12]';
+                      bg = 'bg-emerald-50/90 dark:bg-emerald-400/[0.14]';
                     }
 
                     return (
                       <div
                         key={idx}
-                        className={`aspect-square flex items-center justify-center font-mono text-sm sm:text-base tabular-nums ${bg} ${rightBorder} ${bottomBorder} ${
+                        className={`aspect-square rounded-[6px] flex items-center justify-center font-mono text-sm sm:text-base tabular-nums ${bg} ${
                           isSelected || isMatch
                             ? 'font-extrabold text-indigo-950 dark:text-white'
                             : 'font-bold text-slate-700 dark:text-indigo-200/85'
@@ -264,6 +255,13 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
                     );
                   })}
                 </div>
+
+                <AnimeMascot
+                  mood="correct"
+                  size="sm"
+                  compact
+                  message="Nice match! Play solo or race your whole class."
+                />
 
                 {/* Live leaderboard teaser strip */}
                 <div className="grid grid-cols-3 gap-2.5 pt-1">

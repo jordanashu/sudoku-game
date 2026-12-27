@@ -5,6 +5,7 @@ import { Award, CheckCircle2, Clock } from 'lucide-react';
 import { capitalize, formatDuration } from '../lib/format.ts';
 import type { LeaderboardEntry } from '../lib/types.ts';
 import { prefersReducedMotion } from './GameMotion.tsx';
+import { BorderBeam } from './MagicUi.tsx';
 
 gsap.registerPlugin(useGSAP);
 
@@ -91,7 +92,8 @@ export function PodiumView({ results, showHeroBackdrop = true }: PodiumViewProps
   return (
     <div ref={podiumRef} className="space-y-8">
       {results.length > 0 && (
-        <div className="gaming-card-strong overflow-hidden">
+        <div className="relative gaming-card-strong overflow-hidden">
+          <BorderBeam durationSec={10} />
           {showHeroBackdrop && (
             <div className="relative h-44 sm:h-52 w-full overflow-hidden bg-[#140f32]">
               <img

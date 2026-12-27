@@ -9,7 +9,9 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { AnimeMascot } from '../components/AnimeMascot.tsx';
 import { MotionReveal } from '../components/GameMotion.tsx';
+import { BorderBeam } from '../components/MagicUi.tsx';
 import { capitalize, formatDuration, isValidRoomCode } from '../lib/format.ts';
 import {
   enterFullscreen,
@@ -180,13 +182,11 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
       >
         <div
           data-testid="join-fullscreen-activation-screen"
-          className="gaming-card-strong p-8 sm:p-10 text-center space-y-6"
+          className="relative gaming-card-strong p-8 sm:p-10 text-center space-y-6"
         >
-          <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
-            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-violet-600/35 to-sky-400/35 blur-lg animate-pulse" />
-            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white flex items-center justify-center shadow-[0_12px_32px_-8px_rgba(99,102,241,0.75)]">
-              <Maximize2 className="w-8 h-8" />
-            </div>
+          <BorderBeam durationSec={11} />
+          <div className="max-w-xs mx-auto">
+            <AnimeMascot mood="waiting" size="sm" compact message="You’re in! Let’s launch fullscreen." />
           </div>
 
           <div className="space-y-2">
@@ -297,10 +297,15 @@ export function JoinRoomPage({ initialRoomCode = '', onNavigate }: JoinRoomPageP
         </p>
       </div>
 
+      <div className="mt-6">
+        <AnimeMascot mood="waiting" size="sm" compact message="Enter your room code to get your unique puzzle!" />
+      </div>
+
       <form
         onSubmit={handleSubmit}
-        className="mt-8 gaming-card-strong p-6 sm:p-8 space-y-5"
+        className="relative mt-5 gaming-card-strong p-6 sm:p-8 space-y-5"
       >
+        <BorderBeam durationSec={13} />
         {error && (
           <div
             role="alert"
